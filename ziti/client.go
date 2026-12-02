@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -52,6 +53,10 @@ import (
 	"github.com/openziti/transport/v2"
 )
 
+// apiSessionCertRetryMax is the longest wait between API Session Certificate renewal requests after
+// repeated failures.
+const apiSessionCertRetryMax = 5 * time.Minute
+
 // CtrlClient is a stateful version of ZitiEdgeClient that simplifies operations
 type CtrlClient struct {
 	*apis.ClientApiClient
@@ -61,9 +66,10 @@ type CtrlClient struct {
 
 	ApiSessionCertificateDetail rest_model.CurrentAPISessionCertificateDetail
 	ApiSessionCsr               x509.CertificateRequest
-	ApiSessionCertificate       []*x509.Certificate
-	ApiSessionPrivateKey        *ecdsa.PrivateKey
-	ApiSessionCertInstance      string
+	apiSessionCertLock          sync.Mutex
+	apiSessionCertificate       []*x509.Certificate
+	apiSessionPrivateKey        *ecdsa.PrivateKey
+	apiSessionCertInstance      string
 
 	PostureCache                     *posture.Cache
 	ConfigTypes                      []string
@@ -161,7 +167,7 @@ func (self *CtrlClient) IsServiceListUpdateAvailable() (bool, *strfmt.DateTime, 
 func (self *CtrlClient) Authenticate() (apis.ApiSession, error) {
 	var err error
 
-	self.ApiSessionCertificate = nil
+	self.SetApiSessionCertificate(nil)
 
 	apiSession, err := self.ClientApiClient.Authenticate(self.Credentials, self.ConfigTypes)
 
@@ -302,53 +308,179 @@ func (self *CtrlClient) GetIdentity() (identity.Identity, error) {
 		return idProvider.GetIdentity(), nil
 	}
 
-	if self.ApiSessionCertificate == nil {
-		err := self.EnsureApiSessionCertificate()
-
-		if err != nil {
-			return nil, fmt.Errorf("could not ensure an API Session certificate is available: %v", err)
-		}
+	if err := self.EnsureApiSessionCertificate(); err != nil {
+		return nil, fmt.Errorf("could not ensure an API Session certificate is available: %v", err)
 	}
 
+	self.apiSessionCertLock.Lock()
+	certs := self.apiSessionCertificate
+	privateKey := self.apiSessionPrivateKey
+	self.apiSessionCertLock.Unlock()
+
 	rootCaPool := self.TlsAwareTransport.GetTlsClientConfig().RootCAs
-	return identity.NewClientTokenIdentityWithPool(self.ApiSessionCertificate, self.ApiSessionPrivateKey, rootCaPool), nil
+	return identity.NewClientTokenIdentityWithPool(certs, privateKey, rootCaPool), nil
 }
 
 // EnsureApiSessionCertificate will create an ApiSessionCertificate if one does not already exist.
 func (self *CtrlClient) EnsureApiSessionCertificate() error {
-	if self.ApiSessionCertificate == nil {
+	if self.GetApiSessionCertificate() == nil {
 		return self.NewApiSessionCertificate()
 	}
 
 	return nil
 }
 
-// NewApiSessionCertificate will create a new ephemeral private key used to generate an ephemeral certificate
-// that may be used with the current ApiSession. The generated certificate and private key are scoped to the
-// ApiSession used to create it.
+// NewApiSessionCertificate requests a new ephemeral certificate that may be used with the current ApiSession
+// and stores it as the ApiSessionCertificate. It creates the ephemeral private key on first use and reuses it
+// for later certificates. The certificate and private key are scoped to the ApiSession used to create them.
 func (self *CtrlClient) NewApiSessionCertificate() error {
-	if self.ApiSessionCertInstance == "" {
-		self.ApiSessionCertInstance = uuid.NewString()
+	certs, err := self.requestApiSessionCertificate()
+
+	if err != nil {
+		return err
 	}
 
-	if self.ApiSessionPrivateKey == nil {
+	self.SetApiSessionCertificate(certs)
+
+	return nil
+}
+
+// GetApiSessionCertificate returns the stored ApiSessionCertificate chain, leaf first, or nil when there is
+// none. It is safe to call while the context renews the certificate.
+func (self *CtrlClient) GetApiSessionCertificate() []*x509.Certificate {
+	self.apiSessionCertLock.Lock()
+	defer self.apiSessionCertLock.Unlock()
+
+	return self.apiSessionCertificate
+}
+
+// GetApiSessionPrivateKey returns the ephemeral private key that every ApiSessionCertificate is issued for,
+// or nil when no certificate has been requested yet. It is safe to call while the context renews the
+// certificate.
+func (self *CtrlClient) GetApiSessionPrivateKey() *ecdsa.PrivateKey {
+	self.apiSessionCertLock.Lock()
+	defer self.apiSessionCertLock.Unlock()
+
+	return self.apiSessionPrivateKey
+}
+
+// SetApiSessionCertificate stores certs, leaf first, as the ApiSessionCertificate. The leaf must be signed
+// for the key GetApiSessionPrivateKey returns. It is safe to call while the context renews the certificate.
+func (self *CtrlClient) SetApiSessionCertificate(certs []*x509.Certificate) {
+	self.apiSessionCertLock.Lock()
+	defer self.apiSessionCertLock.Unlock()
+
+	self.apiSessionCertificate = certs
+}
+
+// renewApiSessionCertificateIfDue requests a new API Session Certificate when the stored one is due for
+// renewal. It sends no request when the credentials supply their own identity, when no certificate is
+// stored, or when the stored certificate is not yet due. A successful request stores the renewed certificate.
+// A failed request leaves the stored certificate in place until its NotAfter and stores nil once NotAfter
+// has passed.
+func (self *CtrlClient) renewApiSessionCertificateIfDue() error {
+	if _, ok := self.Credentials.(apis.IdentityProvider); ok {
+		return nil
+	}
+
+	replaced := self.GetApiSessionCertificate()
+
+	if !isApiSessionCertificateDue(replaced, time.Now()) {
+		return nil
+	}
+
+	renewed, err := self.requestApiSessionCertificate()
+
+	if err != nil {
+		if isApiSessionCertificateExpired(replaced, time.Now()) {
+			self.replaceApiSessionCertificate(replaced, nil)
+		}
+
+		return err
+	}
+
+	self.replaceApiSessionCertificate(replaced, renewed)
+
+	return nil
+}
+
+// replaceApiSessionCertificate stores next as the ApiSessionCertificate when the stored certificate is still
+// replaced, and reports whether it did. It stores nothing when the stored certificate changed, as that
+// certificate belongs to a newer authentication.
+func (self *CtrlClient) replaceApiSessionCertificate(replaced, next []*x509.Certificate) bool {
+	self.apiSessionCertLock.Lock()
+	defer self.apiSessionCertLock.Unlock()
+
+	if len(replaced) == 0 || len(self.apiSessionCertificate) == 0 || self.apiSessionCertificate[0] != replaced[0] {
+		return false
+	}
+
+	self.apiSessionCertificate = next
+
+	return true
+}
+
+// isApiSessionCertificateExpired reports whether now is past the leaf certificate's NotAfter. It reports
+// false when there is no certificate.
+func isApiSessionCertificateExpired(certs []*x509.Certificate, now time.Time) bool {
+	if len(certs) == 0 {
+		return false
+	}
+
+	return now.After(certs[0].NotAfter)
+}
+
+// isApiSessionCertificateDue reports whether two thirds of the leaf certificate's lifetime has passed at now.
+// It reports false when there is no certificate.
+func isApiSessionCertificateDue(certs []*x509.Certificate, now time.Time) bool {
+	if len(certs) == 0 {
+		return false
+	}
+
+	lifetime := certs[0].NotAfter.Sub(certs[0].NotBefore)
+	renewAt := certs[0].NotBefore.Add(lifetime * 2 / 3)
+
+	return !now.Before(renewAt)
+}
+
+// nextApiSessionCertRetryDelay returns the wait before the next renewal request after a failed one: double
+// the previous delay, capped at apiSessionCertRetryMax.
+func nextApiSessionCertRetryDelay(previous time.Duration) time.Duration {
+	return min(previous*2, apiSessionCertRetryMax)
+}
+
+// requestApiSessionCertificate sends a CSR signed by the apiSessionPrivateKey to the controller and returns
+// the issued certificate chain. It creates the private key when one doesn't exist.
+func (self *CtrlClient) requestApiSessionCertificate() ([]*x509.Certificate, error) {
+	self.apiSessionCertLock.Lock()
+
+	if self.apiSessionCertInstance == "" {
+		self.apiSessionCertInstance = uuid.NewString()
+	}
+
+	if self.apiSessionPrivateKey == nil {
 		var err error
-		self.ApiSessionPrivateKey, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		self.apiSessionPrivateKey, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 
 		if err != nil {
-			return fmt.Errorf("could not generate private key for api session certificate: %v", err)
+			self.apiSessionCertLock.Unlock()
+			return nil, fmt.Errorf("could not generate private key for api session certificate: %v", err)
 		}
 	}
+
+	privateKey := self.apiSessionPrivateKey
+	certInstance := self.apiSessionCertInstance
+	self.apiSessionCertLock.Unlock()
 
 	csrTemplate := &x509.CertificateRequest{
 		Subject: pkix.Name{
 			Organization:       []string{"Ziti SDK"},
 			OrganizationalUnit: []string{"golang"},
-			CommonName:         "golang-sdk-" + self.ApiSessionCertInstance + "-" + uuid.NewString(),
+			CommonName:         "golang-sdk-" + certInstance + "-" + uuid.NewString(),
 		},
 	}
 
-	csrBytes, err := x509.CreateCertificateRequest(rand.Reader, csrTemplate, self.ApiSessionPrivateKey)
+	csrBytes, err := x509.CreateCertificateRequest(rand.Reader, csrTemplate, privateKey)
 	if err != nil {
 		panic(err)
 	}
@@ -367,20 +499,18 @@ func (self *CtrlClient) NewApiSessionCertificate() error {
 	resp, err := self.API.CurrentAPISession.CreateCurrentAPISessionCertificate(params, self.GetCurrentApiSession())
 
 	if err != nil {
-		return rest_util.WrapErr(err)
+		return nil, rest_util.WrapErr(err)
 	}
 
 	certs := nfPem.PemBytesToCertificates([]byte(*resp.Payload.Data.Certificate))
 
 	if len(certs) == 0 {
-		return fmt.Errorf("expected at least 1 certificate creating an API Session Certificate, got 0")
+		return nil, fmt.Errorf("expected at least 1 certificate creating an API Session Certificate, got 0")
 	}
 
 	pfxlog.Logger().Infof("new API Session Certificate: %x", sha1.Sum(certs[0].Raw))
 
-	self.ApiSessionCertificate = certs
-
-	return nil
+	return certs, nil
 }
 
 // GetServices will fetch the list of services that the identity of the current ApiSession has access to for dialing
