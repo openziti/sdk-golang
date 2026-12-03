@@ -1,3 +1,11 @@
+# Release notes 1.8.5
+
+## Issues Fixed and Dependency Updates
+
+* github.com/openziti/sdk-golang: [v1.8.4 -> v1.8.5](https://github.com/openziti/sdk-golang/compare/v1.8.4...v1.8.5)
+    * [Issue #1107](https://github.com/openziti/sdk-golang/issues/1107) - [Backport-1.8] Data race on circuit start payload headers
+
+
 # Release notes 1.8.4
 
 ## What's New
