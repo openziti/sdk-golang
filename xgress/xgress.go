@@ -571,7 +571,6 @@ func (self *Xgress) processTxPayload(payload *Payload) ([]byte, map[uint8][]byte
 
 	if caps, ok := payload.Headers[HeaderKeyCapabilities]; ok {
 		self.setPeerCapabilities(caps)
-		delete(payload.Headers, HeaderKeyCapabilities)
 		log.Debug("peer capabilities received")
 		if len(payload.Data) == 0 && !payload.IsCircuitStartFlagSet() {
 			return nil, nil, nil
