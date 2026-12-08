@@ -38,7 +38,8 @@ type Options struct {
 	SessionRefreshInterval time.Duration
 
 	// ApiSessionCertCheckInterval is the interval used to check whether its API Session Certificate
-	// is due for renewal. The certificate is renewed once two thirds of its lifetime has passed.
+	// is due for renewal. The certificate is renewed at a point between two thirds and five sixths of
+	// its lifetime. Each context picks that point at random.
 	// Defaults to 30 seconds. May not be less than 1 second
 	ApiSessionCertCheckInterval time.Duration
 
