@@ -1,3 +1,21 @@
+# Release notes 1.8.5
+
+## What's New
+
+* SDK contexts now renew their API Session Certificates after 2/3rds of their lifetime. An
+  application that authenticates via methods that are not certificate backed (`JwtCredentials` 
+  or `UpdbCredentials`) automatically obtains an API Session Certificate. Prior to this release, 
+  these certificates were never renewed and would expire, causing connections to drop. Renewals
+  that fail attempt again with exponential backoff and have a wait ceiling of five minutes.
+
+## API Changes
+
+* `CtrlClient.GetApiSessionCertificate` and `CtrlClient.SetApiSessionCertificate` replace the
+  `CtrlClient.ApiSessionCertificate` field.
+* `CtrlClient.GetApiSessionPrivateKey` replaces the `CtrlClient.ApiSessionPrivateKey` field.
+* The `CtrlClient.ApiSessionCertInstance` field is removed.
+
+
 # Release notes 1.8.4
 
 ## What's New

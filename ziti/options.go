@@ -18,6 +18,8 @@ const (
 	MinRefreshInterval            = time.Second
 	DefaultRefreshJitter          = 0.1
 
+	DefaultApiSessionCertCheckInterval = 30 * time.Second
+
 	DefaultAuthBackoffInitial = 5 * time.Second
 	DefaultAuthBackoffMax     = 1 * time.Minute
 	DefaultAuthMaxElapsed     = 5 * time.Minute
@@ -34,6 +36,12 @@ type Options struct {
 	// edge session will be refreshed regardless.
 	// May not be less than 1 second
 	SessionRefreshInterval time.Duration
+
+	// ApiSessionCertCheckInterval is the interval used to check whether its API Session Certificate
+	// is due for renewal. The certificate is renewed at a point between two thirds and five sixths of
+	// its lifetime. Each context picks that point at random.
+	// Defaults to 30 seconds. May not be less than 1 second
+	ApiSessionCertCheckInterval time.Duration
 
 	// RefreshJitter is a fraction (0.0–0.5) representing ±percentage of the refresh interval
 	// to randomize. For example, 0.1 means each refresh will fire at a random time within ±10%
