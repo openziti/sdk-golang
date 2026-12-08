@@ -1101,7 +1101,10 @@ func (context *ContextImpl) runRefreshes() {
 		apiSessionCertCheckInterval = MinRefreshInterval
 	}
 
-	apiSessionCertRetryDelay := apiSessionCertCheckInterval
+	apiSessionCertRenewJitter := rand.Float64()
+	apiSessionCertRetryStart := min(apiSessionCertCheckInterval, apiSessionCertRetryMax)
+	apiSessionCertRetryDelay := apiSessionCertRetryStart
+	apiSessionCertRetrying := false
 	apiSessionCertCheckTicker := time.NewTicker(apiSessionCertCheckInterval)
 	defer apiSessionCertCheckTicker.Stop()
 
@@ -1128,12 +1131,18 @@ func (context *ContextImpl) runRefreshes() {
 			return
 
 		case <-apiSessionCertCheckTicker.C:
-			if err := context.CtrlClt.renewApiSessionCertificateIfDue(); err != nil {
+			if time.Until(refreshAt) < 15*time.Second {
+				log.Debug("skipping api session certificate check, api session refresh imminent")
+				continue
+			}
+			if err := context.CtrlClt.renewApiSessionCertificateIfDue(apiSessionCertRenewJitter); err != nil {
 				log.WithError(err).Errorf("could not renew the API Session Certificate, retrying in %s", apiSessionCertRetryDelay)
 				apiSessionCertCheckTicker.Reset(apiSessionCertRetryDelay)
 				apiSessionCertRetryDelay = nextApiSessionCertRetryDelay(apiSessionCertRetryDelay)
-			} else if apiSessionCertRetryDelay != apiSessionCertCheckInterval {
-				apiSessionCertRetryDelay = apiSessionCertCheckInterval
+				apiSessionCertRetrying = true
+			} else if apiSessionCertRetrying {
+				apiSessionCertRetryDelay = apiSessionCertRetryStart
+				apiSessionCertRetrying = false
 				apiSessionCertCheckTicker.Reset(apiSessionCertCheckInterval)
 			}
 

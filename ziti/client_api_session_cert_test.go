@@ -12,7 +12,7 @@ func Test_isApiSessionCertificateDue(t *testing.T) {
 	t.Run("is false when there is no certificate", func(t *testing.T) {
 		now := time.Now()
 
-		due := isApiSessionCertificateDue(nil, now)
+		due := isApiSessionCertificateDue(nil, 0, now)
 
 		require.False(t, due)
 	})
@@ -21,7 +21,7 @@ func Test_isApiSessionCertificateDue(t *testing.T) {
 		notBefore := time.Now()
 		certs := []*x509.Certificate{{NotBefore: notBefore, NotAfter: notBefore.Add(12 * time.Hour)}}
 
-		due := isApiSessionCertificateDue(certs, notBefore.Add(8*time.Hour-time.Second))
+		due := isApiSessionCertificateDue(certs, 0, notBefore.Add(8*time.Hour-time.Second))
 
 		require.False(t, due)
 	})
@@ -30,7 +30,7 @@ func Test_isApiSessionCertificateDue(t *testing.T) {
 		notBefore := time.Now()
 		certs := []*x509.Certificate{{NotBefore: notBefore, NotAfter: notBefore.Add(12 * time.Hour)}}
 
-		due := isApiSessionCertificateDue(certs, notBefore.Add(8*time.Hour))
+		due := isApiSessionCertificateDue(certs, 0, notBefore.Add(8*time.Hour))
 
 		require.True(t, due)
 	})
@@ -39,7 +39,43 @@ func Test_isApiSessionCertificateDue(t *testing.T) {
 		notBefore := time.Now()
 		certs := []*x509.Certificate{{NotBefore: notBefore, NotAfter: notBefore.Add(12 * time.Hour)}}
 
-		due := isApiSessionCertificateDue(certs, notBefore.Add(13*time.Hour))
+		due := isApiSessionCertificateDue(certs, 0, notBefore.Add(13*time.Hour))
+
+		require.True(t, due)
+	})
+
+	t.Run("is false before five sixths of the lifetime with full jitter", func(t *testing.T) {
+		notBefore := time.Now()
+		certs := []*x509.Certificate{{NotBefore: notBefore, NotAfter: notBefore.Add(12 * time.Hour)}}
+
+		due := isApiSessionCertificateDue(certs, 1, notBefore.Add(10*time.Hour-time.Second))
+
+		require.False(t, due)
+	})
+
+	t.Run("is true at five sixths of the lifetime with full jitter", func(t *testing.T) {
+		notBefore := time.Now()
+		certs := []*x509.Certificate{{NotBefore: notBefore, NotAfter: notBefore.Add(12 * time.Hour)}}
+
+		due := isApiSessionCertificateDue(certs, 1, notBefore.Add(10*time.Hour))
+
+		require.True(t, due)
+	})
+
+	t.Run("is true at three quarters of the lifetime with half jitter", func(t *testing.T) {
+		notBefore := time.Now()
+		certs := []*x509.Certificate{{NotBefore: notBefore, NotAfter: notBefore.Add(12 * time.Hour)}}
+
+		due := isApiSessionCertificateDue(certs, 0.5, notBefore.Add(9*time.Hour))
+
+		require.True(t, due)
+	})
+
+	t.Run("is true at five sixths of the lifetime with jitter above one", func(t *testing.T) {
+		notBefore := time.Now()
+		certs := []*x509.Certificate{{NotBefore: notBefore, NotAfter: notBefore.Add(12 * time.Hour)}}
+
+		due := isApiSessionCertificateDue(certs, 2, notBefore.Add(10*time.Hour))
 
 		require.True(t, due)
 	})
@@ -88,6 +124,20 @@ func Test_nextApiSessionCertRetryDelay(t *testing.T) {
 		next := nextApiSessionCertRetryDelay(previous)
 
 		require.Equal(t, apiSessionCertRetryMax, next)
+	})
+}
+
+func Test_CtrlClient_ensureApiSessionCertificate(t *testing.T) {
+	t.Run("returns the stored certificate without a request", func(t *testing.T) {
+		now := time.Now()
+		stored := []*x509.Certificate{{NotBefore: now, NotAfter: now.Add(12 * time.Hour)}}
+		client := &CtrlClient{apiSessionCertificate: stored}
+
+		certs, err := client.ensureApiSessionCertificate()
+
+		require.NoError(t, err)
+		require.Len(t, certs, 1)
+		require.Same(t, stored[0], certs[0])
 	})
 }
 

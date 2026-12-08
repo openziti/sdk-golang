@@ -306,26 +306,40 @@ func (self *CtrlClient) GetIdentity() (identity.Identity, error) {
 		return idProvider.GetIdentity(), nil
 	}
 
-	if err := self.EnsureApiSessionCertificate(); err != nil {
+	certs, err := self.ensureApiSessionCertificate()
+
+	if err != nil {
 		return nil, fmt.Errorf("could not ensure an API Session certificate is available: %v", err)
 	}
 
-	self.apiSessionCertLock.Lock()
-	certs := self.apiSessionCertificate
-	privateKey := self.apiSessionPrivateKey
-	self.apiSessionCertLock.Unlock()
-
 	rootCaPool := self.TlsAwareTransport.GetTlsClientConfig().RootCAs
-	return identity.NewClientTokenIdentityWithPool(certs, privateKey, rootCaPool), nil
+	return identity.NewClientTokenIdentityWithPool(certs, self.GetApiSessionPrivateKey(), rootCaPool), nil
 }
 
 // EnsureApiSessionCertificate will create an ApiSessionCertificate if one does not already exist.
 func (self *CtrlClient) EnsureApiSessionCertificate() error {
-	if self.GetApiSessionCertificate() == nil {
-		return self.NewApiSessionCertificate()
+	_, err := self.ensureApiSessionCertificate()
+
+	return err
+}
+
+// ensureApiSessionCertificate returns the stored ApiSessionCertificate chain. When none is stored it requests
+// one, stores it, and returns it. The returned chain is never empty when the error is nil, even when the
+// stored certificate is cleared while it runs.
+func (self *CtrlClient) ensureApiSessionCertificate() ([]*x509.Certificate, error) {
+	if certs := self.GetApiSessionCertificate(); len(certs) > 0 {
+		return certs, nil
 	}
 
-	return nil
+	certs, err := self.requestApiSessionCertificate()
+
+	if err != nil {
+		return nil, err
+	}
+
+	self.SetApiSessionCertificate(certs)
+
+	return certs, nil
 }
 
 // NewApiSessionCertificate requests a new ephemeral certificate that may be used with the current ApiSession
@@ -373,17 +387,17 @@ func (self *CtrlClient) SetApiSessionCertificate(certs []*x509.Certificate) {
 
 // renewApiSessionCertificateIfDue requests a new API Session Certificate when the stored one is due for
 // renewal. It sends no request when the credentials supply their own identity, when no certificate is
-// stored, or when the stored certificate is not yet due. A successful request stores the renewed certificate.
-// A failed request leaves the stored certificate in place until its NotAfter and stores nil once NotAfter
-// has passed.
-func (self *CtrlClient) renewApiSessionCertificateIfDue() error {
+// stored, or when the stored certificate is not yet due. renewJitter moves the due time as described on
+// isApiSessionCertificateDue. A successful request stores the renewed certificate. A failed request leaves
+// the stored certificate in place until its NotAfter and stores nil once NotAfter has passed.
+func (self *CtrlClient) renewApiSessionCertificateIfDue(renewJitter float64) error {
 	if _, ok := self.Credentials.(apis.IdentityProvider); ok {
 		return nil
 	}
 
 	replaced := self.GetApiSessionCertificate()
 
-	if !isApiSessionCertificateDue(replaced, time.Now()) {
+	if !isApiSessionCertificateDue(replaced, renewJitter, time.Now()) {
 		return nil
 	}
 
@@ -428,15 +442,19 @@ func isApiSessionCertificateExpired(certs []*x509.Certificate, now time.Time) bo
 	return now.After(certs[0].NotAfter)
 }
 
-// isApiSessionCertificateDue reports whether two thirds of the leaf certificate's lifetime has passed at now.
-// It reports false when there is no certificate.
-func isApiSessionCertificateDue(certs []*x509.Certificate, now time.Time) bool {
+// isApiSessionCertificateDue reports whether the leaf certificate is due for renewal at now. renewJitter is a
+// fraction from 0 to 1 that places the due time between two thirds and five sixths of the certificate's
+// lifetime: 0 is two thirds, 1 is five sixths. A value outside that range is clamped. It reports false when
+// there is no certificate.
+func isApiSessionCertificateDue(certs []*x509.Certificate, renewJitter float64, now time.Time) bool {
 	if len(certs) == 0 {
 		return false
 	}
 
+	renewJitter = min(max(renewJitter, 0), 1)
+
 	lifetime := certs[0].NotAfter.Sub(certs[0].NotBefore)
-	renewAt := certs[0].NotBefore.Add(lifetime * 2 / 3)
+	renewAt := certs[0].NotBefore.Add(lifetime*2/3 + time.Duration(float64(lifetime/6)*renewJitter))
 
 	return !now.Before(renewAt)
 }

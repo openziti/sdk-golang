@@ -15,11 +15,6 @@
 * `CtrlClient.GetApiSessionPrivateKey` replaces the `CtrlClient.ApiSessionPrivateKey` field.
 * The `CtrlClient.ApiSessionCertInstance` field is removed.
 
-## Issues Fixed and Dependency Updates
-
-* github.com/openziti/sdk-golang: [v1.8.4 -> v1.8.5](https://github.com/openziti/sdk-golang/compare/v1.8.4...v1.8.5)
-    * [Issue #1103](https://github.com/openziti/sdk-golang/issues/1103) - [Backport-1.8] SDK doesn't renew API session certificates
-
 
 # Release notes 1.8.4
 
