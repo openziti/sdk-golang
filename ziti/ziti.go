@@ -1207,6 +1207,21 @@ func (context *ContextImpl) runRefreshes() {
 		sessionRefreshInterval = MinRefreshInterval
 	}
 
+	apiSessionCertCheckInterval := context.options.ApiSessionCertCheckInterval
+	if apiSessionCertCheckInterval == 0 {
+		apiSessionCertCheckInterval = DefaultApiSessionCertCheckInterval
+	}
+	if apiSessionCertCheckInterval < MinRefreshInterval {
+		apiSessionCertCheckInterval = MinRefreshInterval
+	}
+
+	apiSessionCertRenewJitter := rand.Float64()
+	apiSessionCertRetryStart := min(apiSessionCertCheckInterval, apiSessionCertRetryMax)
+	apiSessionCertRetryDelay := apiSessionCertRetryStart
+	apiSessionCertRetrying := false
+	apiSessionCertCheckTicker := time.NewTicker(apiSessionCertCheckInterval)
+	defer apiSessionCertCheckTicker.Stop()
+
 	jitter := min(context.options.RefreshJitter, 0.5)
 
 	svcRefreshTimer := time.After(jitteredDuration(svcRefreshInterval, jitter))
@@ -1228,6 +1243,22 @@ func (context *ContextImpl) runRefreshes() {
 		select {
 		case <-context.closeNotify:
 			return
+
+		case <-apiSessionCertCheckTicker.C:
+			if time.Until(refreshAt) < 15*time.Second {
+				log.Debug("skipping api session certificate check, api session refresh imminent")
+				continue
+			}
+			if err := context.CtrlClt.renewApiSessionCertificateIfDue(apiSessionCertRenewJitter); err != nil {
+				log.WithError(err).Errorf("could not renew the API Session Certificate, retrying in %s", apiSessionCertRetryDelay)
+				apiSessionCertCheckTicker.Reset(apiSessionCertRetryDelay)
+				apiSessionCertRetryDelay = nextApiSessionCertRetryDelay(apiSessionCertRetryDelay)
+				apiSessionCertRetrying = true
+			} else if apiSessionCertRetrying {
+				apiSessionCertRetryDelay = apiSessionCertRetryStart
+				apiSessionCertRetrying = false
+				apiSessionCertCheckTicker.Reset(apiSessionCertCheckInterval)
+			}
 
 		case <-time.After(time.Until(refreshAt)):
 			apiSession := context.CtrlClt.GetCurrentApiSession()
@@ -1376,7 +1407,7 @@ func (context *ContextImpl) setUnauthenticated() {
 	prevApiSessionPtr := context.CtrlClt.ApiSession.Swap(nil)
 	willEmit := prevApiSessionPtr != nil
 
-	context.CtrlClt.ApiSessionCertificate = nil
+	context.CtrlClt.SetApiSessionCertificate(nil)
 
 	context.CloseAllEdgeRouterConns()
 	context.sessions.Clear()
@@ -1418,7 +1449,7 @@ func (context *ContextImpl) Reauthenticate() error {
 	defer context.authAttemptLock.Unlock()
 
 	context.CtrlClt.ApiSession.Store(nil)
-	context.CtrlClt.ApiSessionCertificate = nil
+	context.CtrlClt.SetApiSessionCertificate(nil)
 
 	if err := context.authenticate(); err != nil {
 		return err
