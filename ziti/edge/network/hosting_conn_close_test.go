@@ -39,7 +39,9 @@ type wireTestChannel struct {
 	// writeGate, if set, holds every send's write until it is closed, as a stalled router channel would.
 	writeGate chan struct{}
 	// queueFull, if set, holds every send until its context ends, as a full send queue would.
-	queueFull   bool
+	queueFull bool
+	// bindReply, if set, answers every bind request.
+	bindReply   *channel.Message
 	releaseOnce sync.Once
 	sentLock    sync.Mutex
 	// attempted records every send as it is made, and sent every write once it lands.
@@ -118,6 +120,12 @@ func (ch *wireTestChannel) Send(s channel.Sendable) error {
 	ch.sentLock.Lock()
 	ch.attempted = append(ch.attempted, s.Msg())
 	ch.sentLock.Unlock()
+
+	if ch.bindReply != nil && s.Msg().ContentType == edge.ContentTypeBind {
+		if receiver := s.ReplyReceiver(); receiver != nil {
+			receiver.AcceptReply(ch.bindReply)
+		}
+	}
 
 	if ch.queueFull {
 		<-s.Context().Done()
