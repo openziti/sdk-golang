@@ -2669,6 +2669,7 @@ func newListenerManager(service *rest_model.ServiceDetail, context *ContextImpl,
 		options:        options,
 		pendingListens: map[string]uint64{},
 		connects:       map[string]time.Time{},
+		bindRetries:    map[string]*bindRetry{},
 		connectChan:    make(chan *edgeRouterConnResult, 3),
 		eventChan:      make(chan listenerEvent, 3),
 	}
@@ -2716,6 +2717,7 @@ type listenerManager struct {
 	pendingListens         map[string]uint64
 	listenAttemptId        uint64
 	connects               map[string]time.Time
+	bindRetries            map[string]*bindRetry
 	listener               network.MultiListener
 	connectChan            chan *edgeRouterConnResult
 	eventChan              chan listenerEvent
@@ -2908,7 +2910,7 @@ func (mgr *listenerManager) handleRouterConnectResult(result *edgeRouterConnResu
 		return
 	}
 
-	if !mgr.needsMoreListeners() {
+	if !mgr.canBind(routerName) || !mgr.needsMoreListeners() {
 		return
 	}
 
@@ -2948,7 +2950,7 @@ func (mgr *listenerManager) createListener(routerConnection edge.RouterConn, ses
 		logger.Errorf("creating listener failed after %vms: %v", elapsed.Milliseconds(), err)
 		mgr.listener.NotifyOfChildError(err)
 		select {
-		case mgr.eventChan <- &routerConnectionListenFailedEvent{router: routerName, attemptId: attemptId}:
+		case mgr.eventChan <- &routerConnectionListenFailedEvent{router: routerName, attemptId: attemptId, bindErr: err}:
 		case <-mgr.context.closeNotify:
 			logger.Debugf("listener closed, exiting from createListener")
 		}
@@ -2969,6 +2971,11 @@ func (mgr *listenerManager) makeMoreListeners() {
 	for _, edgeRouter := range mgr.session.EdgeRouters {
 		if _, pending := mgr.pendingListens[*edgeRouter.Name]; mgr.listener.HasListenerForRouter(*edgeRouter.Name) || pending {
 			log.WithField("router", *edgeRouter.Name).Trace("already connected")
+			continue
+		}
+
+		if !mgr.canBind(*edgeRouter.Name) {
+			log.WithField("router", *edgeRouter.Name).Trace("waiting to retry a refused bind")
 			continue
 		}
 
@@ -3129,20 +3136,34 @@ type listenerEvent interface {
 	handle(mgr *listenerManager)
 }
 
+// routerConnectionListenFailedEvent reports that router has no listener for this manager: either the
+// bind failed, with bindErr set, or a listener it accepted has since closed.
 type routerConnectionListenFailedEvent struct {
 	router    string
 	attemptId uint64
+	bindErr   error
 }
 
 func (event *routerConnectionListenFailedEvent) handle(mgr *listenerManager) {
 	if mgr.pendingListens[event.router] == event.attemptId {
 		delete(mgr.pendingListens, event.router)
 	}
-	pfxlog.Logger().WithField("serviceName", *mgr.service.Name).
+	log := pfxlog.Logger().WithField("serviceName", *mgr.service.Name).
 		WithField("listenerCount", mgr.listener.GetListenerCount()).
-		WithField("router", event.router).
-		Debugf("child listener connection closed. parent listener closed: %v", mgr.listener.IsClosed())
+		WithField("router", event.router)
+	log.Debugf("child listener connection closed. parent listener closed: %v", mgr.listener.IsClosed())
 	mgr.notify(ListenerRemoved)
+
+	if event.bindErr != nil {
+		var connErr *edge.ConnError
+		if errors.As(event.bindErr, &connErr) && connErr.RetryHint == edge.RetryNotRetriable {
+			log.WithError(event.bindErr).Info("router refused bind as not retriable, closing listener")
+			mgr.listener.CloseWithError(event.bindErr)
+			return
+		}
+		mgr.delayBind(event.router)
+	}
+
 	if mgr.sessionRefreshInterval > 10*time.Second && time.Since(mgr.lastSessionRefresh) > 10*time.Second {
 		mgr.sessionRefreshInterval = time.Duration(100+(rand.Intn(10)*1000)) * time.Millisecond
 		mgr.restartSessionRefresh = true
@@ -3164,10 +3185,47 @@ type listenSuccessEvent struct {
 }
 
 func (event *listenSuccessEvent) handle(mgr *listenerManager) {
+	// A success can arrive after its listener's close was handled and a newer bind was refused; only
+	// the current attempt's success clears that refusal's delay.
 	if mgr.pendingListens[event.router] == event.attemptId {
 		delete(mgr.pendingListens, event.router)
+		delete(mgr.bindRetries, event.router)
 	}
 	mgr.notify(ListenerAdded)
+}
+
+const (
+	bindRetryInitialDelay = time.Second
+	bindRetryMaxDelay     = 30 * time.Second
+)
+
+// bindRetry tracks a router's consecutive refused binds and the earliest time to bind there again.
+type bindRetry struct {
+	refusals  int
+	notBefore time.Time
+}
+
+// delayBind records a refused bind on router and holds off binding there again, doubling the delay
+// with each consecutive refusal up to bindRetryMaxDelay. Only the run loop may call it.
+func (mgr *listenerManager) delayBind(router string) {
+	retry := mgr.bindRetries[router]
+	if retry == nil {
+		retry = &bindRetry{}
+		mgr.bindRetries[router] = retry
+	}
+	retry.refusals++
+	delay := min(bindRetryInitialDelay<<min(retry.refusals-1, 5), bindRetryMaxDelay)
+	// Hosts refused together, such as by a restarted router, would otherwise retry in lockstep.
+	// Subtracting the jitter keeps the delay under the cap.
+	delay -= time.Duration(rand.Float64() * float64(delay) / 2)
+	retry.notBefore = time.Now().Add(delay)
+}
+
+// canBind reports whether a bind may be sent to router, that is, whether any delay from refused
+// binds has passed. Only the run loop may call it.
+func (mgr *listenerManager) canBind(router string) bool {
+	retry := mgr.bindRetries[router]
+	return retry == nil || !time.Now().Before(retry.notBefore)
 }
 
 type listenerEstablishedEvent struct{}

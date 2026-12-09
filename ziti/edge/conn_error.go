@@ -101,6 +101,9 @@ type ConnError struct {
 	// FailingChecks carries the failing posture check ids when Cause is CausePostureFailed.
 	FailingChecks []string
 
+	// RetryHint is the router's advice on retrying the attempt, RetryDefault when it gave none.
+	RetryHint RetryHint
+
 	// Err is the underlying cause, if any.
 	Err error
 }
@@ -174,7 +177,7 @@ func failureCauseFromCode(code uint32) FailureCause {
 }
 
 // ConnRefusalError builds the typed error for a router's StateClosed refusal, reading the
-// structured error (cause code + failing posture check ids) when the router sent one.
+// structured error (cause code, failing posture check ids and retry hint) when the router sent one.
 func ConnRefusalError(replyMsg *channel.Message, serviceName, serviceId, routerName, routerId string) error {
 	connErr := &ConnError{
 		ServiceName: serviceName,
@@ -187,6 +190,7 @@ func ConnRefusalError(replyMsg *channel.Message, serviceName, serviceId, routerN
 	if structured := ErrorFromMsg(replyMsg); structured != nil {
 		connErr.Cause = failureCauseFromCode(structured.Code)
 		connErr.FailingChecks = structured.FailingPostureCheckIds
+		connErr.RetryHint = structured.RetryHint
 	}
 	return connErr
 }
