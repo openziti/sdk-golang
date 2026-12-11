@@ -87,8 +87,7 @@ func (f ActiveServiceProviderFunc) GetActiveDialServices() []*rest_model.Service
 // Cache manages device posture data collection, tracking changes over time and coordinating
 // submission of posture responses when device state changes or policies require updates.
 type Cache struct {
-	currentData  *CacheData
-	previousData *CacheData
+	currentData *CacheData
 
 	watchedProcesses cmap.ConcurrentMap[string, string] //map[processPath]queryId
 
@@ -121,6 +120,11 @@ type Cache struct {
 	lock        sync.Mutex
 	totpTimeout int64
 	eventState  EventState
+
+	// totpToken is the newest TOTP token the cache holds, fetched by a pass or recorded by
+	// SetTotpToken. totpLock guards it and is never held across a blocking call.
+	totpLock  sync.Mutex
+	totpToken edge_apis.TotpTokenResult
 }
 
 // NewCache creates a posture cache that monitors device state and coordinates posture response
@@ -129,7 +133,6 @@ type Cache struct {
 func NewCache(activeServiceProvider ActiveServiceProvider, submitter Submitter, totpTokenProvider edge_apis.TotpTokenProvider, closeNotify <-chan struct{}) *Cache {
 	cache := &Cache{
 		currentData:      NewCacheData(),
-		previousData:     NewCacheData(),
 		watchedProcesses: cmap.New[string](),
 		serviceProvider:  activeServiceProvider,
 		lastSent:         cmap.New[time.Time](),
@@ -262,7 +265,6 @@ func (cache *Cache) Evaluate() {
 
 	if destinations == nil {
 		if len(globalChanged) > 0 {
-			cache.previousData = cache.currentData
 			cache.currentData = candidateData
 			cache.currentData.Responses = globalChanged
 
@@ -284,13 +286,10 @@ func (cache *Cache) Evaluate() {
 		}
 	}
 
-	// currentData remains the baseline for the global diff and the TOTP bookkeeping. Commit on the
-	// global change as before, and additionally when any per-router delta was sent or a fresh TOTP
-	// token was fetched: a wake/unlock one-shot or token relevant only to a router's per-connection
-	// requirements must not be re-sent (or re-fetched) on every pass because the global view alone
-	// never commits it.
-	if len(globalChanged) > 0 || anySent || cache.currentData.TotpToken.Token != candidateData.TotpToken.Token {
-		cache.previousData = cache.currentData
+	// currentData is the baseline for the global diff. Commit when the global view changed or a
+	// per-router delta was sent; the second keeps a wake/unlock one-shot relevant only to a router's
+	// own requirements from being re-sent on every pass.
+	if len(globalChanged) > 0 || anySent {
 		cache.currentData = candidateData
 		cache.currentData.Responses = globalChanged
 	}
@@ -381,9 +380,9 @@ func (cache *Cache) collectCandidate(info *QueryInfo) *CacheData {
 		candidateData.Processes.Set(processPath, processInfo)
 	}
 
-	candidateData.TotpToken = cache.previousData.TotpToken
+	candidateData.TotpToken = cache.newestTotpToken()
 
-	if cache.TotpTokenProvider != nil && cache.totpTimeoutWindowEntered() {
+	if cache.TotpTokenProvider != nil && cache.totpTimeoutWindowEntered(candidateData.TotpToken) {
 		totpTokenResultCh := cache.TotpTokenProvider.Request()
 
 		if totpTokenResultCh != nil {
@@ -392,7 +391,7 @@ func (cache *Cache) collectCandidate(info *QueryInfo) *CacheData {
 				if totpTokenResult.Err != nil {
 					pfxlog.Logger().Errorf("error requesting totp token: %v", totpTokenResult.Err)
 				} else {
-					candidateData.TotpToken = totpTokenResult
+					candidateData.TotpToken = cache.recordTotpToken(totpTokenResult)
 				}
 			case <-cache.closeNotify:
 				return nil
@@ -586,21 +585,41 @@ func getChangedResponses(baseline, candidateData *CacheData, info *QueryInfo, wa
 	return responses
 }
 
-func (cache *Cache) totpTimeoutWindowEntered() bool {
+// totpTimeoutWindowEntered reports whether token is due for replacement: it is missing, or within
+// TotpAttemptDelta of the lowest MFA timeout in force. Always false when no MFA check has a timeout.
+func (cache *Cache) totpTimeoutWindowEntered(token edge_apis.TotpTokenResult) bool {
 	if cache.totpTimeout == TotpPostureCheckNoTimeout {
 		return false
 	}
 
-	if cache.previousData.TotpToken.IssuedAt.IsZero() {
+	if token.IssuedAt.IsZero() {
 		return true
 	}
 
-	if cache.previousData.TotpToken.Token == "" {
+	if token.Token == "" {
 		return true
 	}
 
 	effectiveTimeout := time.Duration(cache.totpTimeout)*time.Second - TotpAttemptDelta
-	return cache.previousData.TotpToken.IssuedAt.Add(effectiveTimeout).Before(time.Now())
+	return token.IssuedAt.Add(effectiveTimeout).Before(time.Now())
+}
+
+// newestTotpToken returns the newest TOTP token the cache holds.
+func (cache *Cache) newestTotpToken() edge_apis.TotpTokenResult {
+	cache.totpLock.Lock()
+	defer cache.totpLock.Unlock()
+	return cache.totpToken
+}
+
+// recordTotpToken makes token the cache's TOTP token unless the one it holds was issued later, and
+// returns the one it holds afterwards.
+func (cache *Cache) recordTotpToken(token edge_apis.TotpTokenResult) edge_apis.TotpTokenResult {
+	cache.totpLock.Lock()
+	defer cache.totpLock.Unlock()
+	if !cache.totpToken.IssuedAt.After(token.IssuedAt) {
+		cache.totpToken = token
+	}
+	return cache.totpToken
 }
 
 func (cache *Cache) start() {
@@ -722,11 +741,14 @@ func (cache *Cache) SimulateUnlock() {
 	cache.OnUnlock(UnlockEvent{At: time.Now().UTC()})
 }
 
+// SetTotpToken records token, issued when the identity authenticated with MFA, for the next
+// evaluation pass to report, unless the cache holds a token issued later. It is safe to call during
+// a pass and does not wait for one to finish.
 func (cache *Cache) SetTotpToken(token *rest_model.TotpToken) {
-	cache.currentData.TotpToken = edge_apis.TotpTokenResult{
+	cache.recordTotpToken(edge_apis.TotpTokenResult{
 		Token:    *token.Token,
 		IssuedAt: time.Time(*token.IssuedAt),
-	}
+	})
 }
 
 func (cache *Cache) SetTotpProviderFunc(f func() <-chan edge_apis.TotpTokenResult) {
