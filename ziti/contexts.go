@@ -34,7 +34,6 @@ import (
 	"sync/atomic"
 
 	"github.com/kataras/go-events"
-	"github.com/michaelquigley/pfxlog"
 	"github.com/openziti/edge-api/rest_model"
 	edgeApis "github.com/openziti/sdk-golang/v2/edge-apis"
 	"github.com/openziti/sdk-golang/v2/ziti/edge"
@@ -130,37 +129,10 @@ func NewContextWithOpts(cfg *Config, options *Options) (Context, error) {
 	}
 
 	apiClientConfig := &edgeApis.ApiClientConfig{
-		ApiUrls:     apiUrls,
-		CaPool:      cfg.Credentials.GetCaPool(),
-		HttpTimeout: options.HttpTimeout,
-		TotpCodeProvider: edgeApis.NewTotpCodeProviderFromChStringFunc(func(codeCh chan string) {
-			provider := rest_model.MfaProvidersZiti
-
-			authQuery := &rest_model.AuthQueryDetail{
-				TypeID:     rest_model.AuthQueryTypeMFA,
-				Format:     rest_model.MfaFormatsAlphaNumeric,
-				HTTPMethod: http.MethodPost,
-				HTTPURL:    EdgeClientTotpAuthEndpoint,
-				MaxLength:  MaxTotpCodeLength,
-				MinLength:  MinTotpCodeLength,
-				Provider:   &provider,
-			}
-
-			newContext.Emit(EventAuthQuery, authQuery)
-
-			if *authQuery.Provider == rest_model.MfaProvidersZiti {
-				newContext.Emit(EventMfaTotpCode, authQuery, MfaCodeResponse(func(code string) error {
-					codeCh <- code
-					return nil
-				}))
-
-				if newContext.Events().ListenerCount(EventMfaTotpCode) == 0 {
-					pfxlog.Logger().Debugf("no callback handler registered for provider: %v, event will still be emitted", *authQuery.Provider)
-					return
-
-				}
-			}
-		}),
+		ApiUrls:          apiUrls,
+		CaPool:           cfg.Credentials.GetCaPool(),
+		HttpTimeout:      options.HttpTimeout,
+		TotpCodeProvider: edgeApis.TotpCodeProviderFunc(newContext.getAuthTotpCode),
 		TotpEnrollmentProvider: edgeApis.TotpEnrollmentProviderFunc(func(provisioningUrl string) <-chan edgeApis.TotpEnrollmentResult {
 			resultCh := make(chan edgeApis.TotpEnrollmentResult, 1)
 

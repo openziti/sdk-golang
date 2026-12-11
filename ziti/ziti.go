@@ -348,37 +348,93 @@ func (context *ContextImpl) addActiveBindService(svc *rest_model.ServiceDetail) 
 	context.CtrlClt.PostureCache.Evaluate()
 }
 
+// GetTotpCode implements apis.TotpCodeProvider for posture checks, asking EventMfaTotpCode
+// listeners for a code to exchange for a TOTP token. See totpCodeRequest for what the channel
+// delivers.
 func (context *ContextImpl) GetTotpCode() <-chan apis.TotpCodeResult {
-	totpCodeResultChan := make(chan apis.TotpCodeResult)
+	request := newTotpCodeRequest()
+	go request.ask(context, newTotpAuthQuery(EdgeClientTotpTokenEndpoint))
+	return request.result
+}
 
-	if context.ListenerCount(EventMfaTotpCode) == 0 {
-		totpCodeResultChan <- apis.TotpCodeResult{
-			Code: "",
-			Err:  errors.New("no MFA TOTP code providers have been added via zitiContext.Events().AddMfaTotpCodeListener()"),
+// getAuthTotpCode is the apis.TotpCodeProvider for MFA authentication. It emits EventAuthQuery,
+// then asks EventMfaTotpCode listeners for a code. The request fails if an EventAuthQuery listener
+// changed the query's provider to one other than ziti, since nothing could answer it. See
+// totpCodeRequest for what the channel delivers.
+func (context *ContextImpl) getAuthTotpCode() <-chan apis.TotpCodeResult {
+	request := newTotpCodeRequest()
+	go func() {
+		authQuery := newTotpAuthQuery(EdgeClientTotpAuthEndpoint)
+		context.Emit(EventAuthQuery, authQuery)
+
+		var provider rest_model.MfaProviders
+		if authQuery.Provider != nil {
+			provider = *authQuery.Provider
+		}
+		if provider != rest_model.MfaProvidersZiti {
+			request.fail(fmt.Errorf("unsupported MFA provider: %q", provider))
+			return
 		}
 
-		return totpCodeResultChan
-	}
+		request.ask(context, authQuery)
+	}()
+	return request.result
+}
 
+// totpCodeRequest is one request to listeners for a TOTP code. Its result channel delivers the
+// first answer, a code or an error, or nothing if no one answers; every answer after the first is
+// refused. GetTotpCode and getAuthTotpCode run its listeners on a goroutine of their own, so a slow
+// listener is bounded only by the caller's wait on the channel, though it holds the context's event
+// emitter while it runs. A listener still running when its caller gives up is not interrupted, and
+// a later request may call it again while it runs.
+type totpCodeRequest struct {
+	result   chan apis.TotpCodeResult
+	answered atomic.Bool
+}
+
+func newTotpCodeRequest() *totpCodeRequest {
+	return &totpCodeRequest{result: make(chan apis.TotpCodeResult, 1)}
+}
+
+// ask emits EventMfaTotpCode with authQuery for listeners to answer through respond, failing the
+// request if there are none. It returns when the listeners do.
+func (r *totpCodeRequest) ask(context *ContextImpl, authQuery *rest_model.AuthQueryDetail) {
+	if context.ListenerCount(EventMfaTotpCode) == 0 {
+		r.fail(errors.New("no MFA TOTP code providers have been added via zitiContext.Events().AddMfaTotpCodeListener()"))
+		return
+	}
+	context.Emit(EventMfaTotpCode, authQuery, MfaCodeResponse(r.respond))
+}
+
+// respond answers the request with code, returning an error if it was already answered. It never
+// blocks.
+func (r *totpCodeRequest) respond(code string) error {
+	if !r.answered.CompareAndSwap(false, true) {
+		return errors.New("a TOTP code has already been supplied for this request")
+	}
+	r.result <- apis.TotpCodeResult{Code: code}
+	return nil
+}
+
+// fail answers the request with err, unless it was already answered.
+func (r *totpCodeRequest) fail(err error) {
+	if r.answered.CompareAndSwap(false, true) {
+		r.result <- apis.TotpCodeResult{Err: err}
+	}
+}
+
+// newTotpAuthQuery returns a query for a ziti TOTP code to be posted to url.
+func newTotpAuthQuery(url string) *rest_model.AuthQueryDetail {
 	provider := rest_model.MfaProvidersZiti
-	authQuery := &rest_model.AuthQueryDetail{
+	return &rest_model.AuthQueryDetail{
 		TypeID:     rest_model.AuthQueryTypeMFA,
 		Format:     rest_model.MfaFormatsAlphaNumeric,
 		HTTPMethod: http.MethodPost,
-		HTTPURL:    EdgeClientTotpTokenEndpoint,
+		HTTPURL:    url,
 		MaxLength:  MaxTotpCodeLength,
 		MinLength:  MinTotpCodeLength,
 		Provider:   &provider,
 	}
-
-	context.Emit(EventMfaTotpCode, authQuery, MfaCodeResponse(func(code string) error {
-		totpCodeResultChan <- apis.TotpCodeResult{
-			Code: code,
-		}
-		return nil
-	}))
-
-	return totpCodeResultChan
 }
 
 func (context *ContextImpl) GetRouterConnections() []edge.RouterConn {
