@@ -110,6 +110,13 @@ type Cache struct {
 	lock        sync.Mutex
 	totpTimeout int64
 	eventState  EventState
+
+	// pendingWake and pendingUnlock are the wake and unlock events waiting to be reported, recorded
+	// by event listeners without taking lock. eventLock guards them and is never held across a
+	// blocking call.
+	eventLock     sync.Mutex
+	pendingWake   WakeEvent
+	pendingUnlock UnlockEvent
 }
 
 // NewCache creates a posture cache that monitors device state and coordinates posture response
@@ -187,11 +194,16 @@ func (cache *Cache) Evaluate() {
 		}
 	}
 
-	responses := cache.GetChangedResponses(cache.currentData, candidateData, activeQueryTypes)
+	cache.eventLock.Lock()
+	wake, unlock := cache.pendingWake, cache.pendingUnlock
+	cache.eventLock.Unlock()
+
+	wakeChanged := !wake.At.IsZero()
+	unlockChanged := !unlock.At.IsZero()
+
+	responses := getChangedResponses(cache.currentData, candidateData, activeQueryTypes, wakeChanged, unlockChanged)
 	if len(responses) > 0 {
-		cache.previousData = cache.currentData
-		cache.currentData = candidateData
-		cache.currentData.Responses = responses
+		cache.commit(candidateData, responses, wake, unlock)
 
 		if err := cache.SendResponses(responses); err != nil {
 			pfxlog.Logger().Error(err)
@@ -258,16 +270,41 @@ func addQueryInfoToMaps(activeQueryTypes map[string]string, activeProcesses map[
 	}
 }
 
+// commit makes candidateData the current data, with responses as the batch it produced, and clears
+// the pending wake and unlock the pass reported. One recorded after the pass read them stays
+// pending for the next pass. Caller holds cache.lock.
+func (cache *Cache) commit(candidateData *CacheData, responses []rest_model.PostureResponseCreate, reportedWake WakeEvent, reportedUnlock UnlockEvent) {
+	cache.eventLock.Lock()
+	// Matching the reported wake means it has been handled, so the zero value clears it.
+	if cache.pendingWake.At.Equal(reportedWake.At) {
+		cache.pendingWake = WakeEvent{}
+	}
+	// Matching the reported unlock means it has been handled, so the zero value clears it.
+	if cache.pendingUnlock.At.Equal(reportedUnlock.At) {
+		cache.pendingUnlock = UnlockEvent{}
+	}
+	cache.eventLock.Unlock()
+
+	cache.previousData = cache.currentData
+	cache.currentData = candidateData
+	cache.currentData.Responses = responses
+}
+
 // GetChangedResponses determines if posture responses should be sent out.
 func (cache *Cache) GetChangedResponses(currentData, candidateData *CacheData, activeQueryTypes map[string]string) []rest_model.PostureResponseCreate {
+	wakeChanged := !currentData.OnWake.At.Equal(candidateData.OnWake.At)
+	unlockChanged := !currentData.OnUnlock.At.Equal(candidateData.OnUnlock.At)
+	return getChangedResponses(currentData, candidateData, activeQueryTypes, wakeChanged, unlockChanged)
+}
+
+// getChangedResponses is GetChangedResponses with wakeChanged and unlockChanged decided by the
+// caller.
+func getChangedResponses(currentData, candidateData *CacheData, activeQueryTypes map[string]string, wakeChanged, unlockChanged bool) []rest_model.PostureResponseCreate {
 	if len(activeQueryTypes) == 0 && candidateData.Processes.Count() == 0 {
 		return nil
 	}
 
 	var responses []rest_model.PostureResponseCreate
-
-	wakeChanged := !currentData.OnWake.At.Equal(candidateData.OnWake.At)
-	unlockChanged := !currentData.OnUnlock.At.Equal(candidateData.OnUnlock.At)
 
 	if wakeChanged || unlockChanged {
 		// TOTP MFA checks are the only checks that care about wake/unlock
@@ -464,17 +501,26 @@ func (cache *Cache) setTotpTimeout(timeout int64) {
 }
 
 func (cache *Cache) onWake(event WakeEvent) {
-	cache.currentData.OnWake = event
+	cache.eventLock.Lock()
+	defer cache.eventLock.Unlock()
+	cache.pendingWake = event
 }
 
+// OnUnlock records a device unlock for the next evaluation pass to report. It is safe to call
+// during a pass and does not wait for one to finish.
 func (cache *Cache) OnUnlock(event UnlockEvent) {
-	cache.currentData.OnUnlock = event
+	cache.eventLock.Lock()
+	defer cache.eventLock.Unlock()
+	cache.pendingUnlock = event
 }
 
+// SimulateWake records a device wake now for the next evaluation pass to report. It is safe to call
+// during a pass and does not wait for one to finish.
 func (cache *Cache) SimulateWake() {
 	cache.onWake(WakeEvent{At: time.Now().UTC()})
 }
 
+// SimulateUnlock records a device unlock now, as OnUnlock does.
 func (cache *Cache) SimulateUnlock() {
 	cache.OnUnlock(UnlockEvent{At: time.Now().UTC()})
 }
