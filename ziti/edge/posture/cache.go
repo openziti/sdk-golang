@@ -121,6 +121,13 @@ type Cache struct {
 	lock        sync.Mutex
 	totpTimeout int64
 	eventState  EventState
+
+	// pendingWake and pendingUnlock are the wake and unlock events waiting to be reported, recorded
+	// by event listeners without taking lock. eventLock guards them and is never held across a
+	// blocking call.
+	eventLock     sync.Mutex
+	pendingWake   WakeEvent
+	pendingUnlock UnlockEvent
 }
 
 // NewCache creates a posture cache that monitors device state and coordinates posture response
@@ -253,18 +260,20 @@ func (cache *Cache) Evaluate() {
 		return
 	}
 
-	// The wake/unlock one-shots live on currentData (set by event listeners), never on a candidate
-	// or per-connection baseline; compute them once for every destination this pass.
-	wakeChanged := !cache.currentData.OnWake.At.Equal(candidateData.OnWake.At)
-	unlockChanged := !cache.currentData.OnUnlock.At.Equal(candidateData.OnUnlock.At)
+	// A pending wake or unlock is reported to every destination this pass. A per-connection baseline
+	// holds the ones a failed send still owes that connection.
+	cache.eventLock.Lock()
+	wake, unlock := cache.pendingWake, cache.pendingUnlock
+	cache.eventLock.Unlock()
+
+	wakeChanged := !wake.At.IsZero()
+	unlockChanged := !unlock.At.IsZero()
 
 	globalChanged := getChangedResponses(cache.currentData, candidateData, globalInfo, wakeChanged, unlockChanged)
 
 	if destinations == nil {
 		if len(globalChanged) > 0 {
-			cache.previousData = cache.currentData
-			cache.currentData = candidateData
-			cache.currentData.Responses = globalChanged
+			cache.commit(candidateData, globalChanged, wake, unlock)
 
 			if err := cache.SendResponses(globalChanged); err != nil {
 				pfxlog.Logger().Error(err)
@@ -273,7 +282,7 @@ func (cache *Cache) Evaluate() {
 		return
 	}
 
-	anySent := cache.submitPerRouter(destinations, candidateData, globalInfo, wakeChanged, unlockChanged)
+	anySent := cache.submitPerRouter(destinations, candidateData, globalInfo, wake, unlock, wakeChanged, unlockChanged)
 
 	if destinations.anyIncapable && len(globalChanged) > 0 {
 		legacyResponses := filterToLegacyPostureResponses(globalChanged)
@@ -290,17 +299,37 @@ func (cache *Cache) Evaluate() {
 	// requirements must not be re-sent (or re-fetched) on every pass because the global view alone
 	// never commits it.
 	if len(globalChanged) > 0 || anySent || cache.currentData.TotpToken.Token != candidateData.TotpToken.Token {
-		cache.previousData = cache.currentData
-		cache.currentData = candidateData
-		cache.currentData.Responses = globalChanged
+		cache.commit(candidateData, globalChanged, wake, unlock)
 	}
+}
+
+// commit makes candidateData the current data, with responses as the batch it produced, and clears
+// the pending wake and unlock the pass reported. One recorded after the pass read them stays
+// pending for the next pass. Caller holds cache.lock.
+func (cache *Cache) commit(candidateData *CacheData, responses []rest_model.PostureResponseCreate, reportedWake WakeEvent, reportedUnlock UnlockEvent) {
+	cache.eventLock.Lock()
+	// Matching the reported wake means it has been handled, so the zero value clears it.
+	if cache.pendingWake.At.Equal(reportedWake.At) {
+		cache.pendingWake = WakeEvent{}
+	}
+	// Matching the reported unlock means it has been handled, so the zero value clears it.
+	if cache.pendingUnlock.At.Equal(reportedUnlock.At) {
+		cache.pendingUnlock = UnlockEvent{}
+	}
+	cache.eventLock.Unlock()
+
+	cache.previousData = cache.currentData
+	cache.currentData = candidateData
+	cache.currentData.Responses = responses
 }
 
 // submitPerRouter sends each destination the responses its requirements cover, diffed against
 // that connection's baseline, returning whether any send succeeded. A connection with no baseline
 // (newly connected or newly relevant) receives its full relevant current state. Baselines commit
-// only on a successful send, so a failed send retries on the next pass. Caller holds cache.lock.
-func (cache *Cache) submitPerRouter(destinations *destinationSet, candidateData *CacheData, globalInfo *QueryInfo, wakeChanged, unlockChanged bool) bool {
+// only on a successful send, so a failed send retries on the next pass; a wake or unlock a failed
+// send carried is kept on the baseline and retried with it, for as long as the connection requires
+// an MFA check. Caller holds cache.lock.
+func (cache *Cache) submitPerRouter(destinations *destinationSet, candidateData *CacheData, globalInfo *QueryInfo, wake WakeEvent, unlock UnlockEvent, wakeChanged, unlockChanged bool) bool {
 	anySent := false
 	seen := map[edge.RouterConn]struct{}{}
 	for _, dest := range destinations.conns {
@@ -316,13 +345,29 @@ func (cache *Cache) submitPerRouter(destinations *destinationSet, candidateData 
 			baseline = NewCacheData()
 		}
 
-		responses := getChangedResponses(baseline, candidateData, info, wakeChanged, unlockChanged)
+		_, mfaRequired := info.QueryTypes[string(rest_model.PostureCheckTypeMFA)]
+		if !mfaRequired {
+			baseline.OnWake, baseline.OnUnlock = WakeEvent{}, UnlockEvent{}
+		}
+
+		connWake := wakeChanged || !baseline.OnWake.At.IsZero()
+		connUnlock := unlockChanged || !baseline.OnUnlock.At.IsZero()
+		responses := getChangedResponses(baseline, candidateData, info, connWake, connUnlock)
 		if len(responses) == 0 {
 			continue
 		}
 
 		if err := dest.conn.SendPosture(responses); err != nil {
 			pfxlog.Logger().WithError(err).Errorf("failed to send posture responses to router [%s]", dest.conn.GetRouterName())
+			if mfaRequired {
+				if wakeChanged {
+					baseline.OnWake = wake
+				}
+				if unlockChanged {
+					baseline.OnUnlock = unlock
+				}
+				cache.connBaselines[dest.conn] = baseline
+			}
 			continue
 		}
 
@@ -341,8 +386,10 @@ func (cache *Cache) submitPerRouter(destinations *destinationSet, candidateData 
 
 // commitConnBaseline records what conn has now been told, copying only the fields covered by info,
 // so data that becomes relevant to this connection later still diffs against its zero value and is
-// sent then. Caller holds cache.lock.
+// sent then. Any wake or unlock the baseline held for conn was delivered with it. Caller holds
+// cache.lock.
 func (cache *Cache) commitConnBaseline(conn edge.RouterConn, baseline, candidateData *CacheData, info *QueryInfo) {
+	baseline.OnWake, baseline.OnUnlock = WakeEvent{}, UnlockEvent{}
 	if _, ok := info.QueryTypes[string(rest_model.PostureCheckTypeMFA)]; ok {
 		baseline.TotpToken = candidateData.TotpToken
 	}
@@ -478,9 +525,7 @@ func (cache *Cache) GetChangedResponses(currentData, candidateData *CacheData, a
 
 // getChangedResponses builds the posture responses a destination needs given what it last saw
 // (baseline) and freshly collected candidate data, restricted to the query types and process paths
-// in info. wakeChanged/unlockChanged are the pass-wide endpoint-state one-shots — they are
-// computed once against the cache's current data because the wake/unlock signal never lives on a
-// candidate or per-destination baseline.
+// in info. wakeChanged and unlockChanged say whether to report a wake or unlock to the destination.
 func getChangedResponses(baseline, candidateData *CacheData, info *QueryInfo, wakeChanged, unlockChanged bool) []rest_model.PostureResponseCreate {
 	if info.isEmpty() {
 		return nil
@@ -707,17 +752,26 @@ func (cache *Cache) setTotpTimeout(timeout int64) {
 }
 
 func (cache *Cache) onWake(event WakeEvent) {
-	cache.currentData.OnWake = event
+	cache.eventLock.Lock()
+	defer cache.eventLock.Unlock()
+	cache.pendingWake = event
 }
 
+// OnUnlock records a device unlock for the next evaluation pass to report. It is safe to call
+// during a pass and does not wait for one to finish.
 func (cache *Cache) OnUnlock(event UnlockEvent) {
-	cache.currentData.OnUnlock = event
+	cache.eventLock.Lock()
+	defer cache.eventLock.Unlock()
+	cache.pendingUnlock = event
 }
 
+// SimulateWake records a device wake now for the next evaluation pass to report. It is safe to call
+// during a pass and does not wait for one to finish.
 func (cache *Cache) SimulateWake() {
 	cache.onWake(WakeEvent{At: time.Now().UTC()})
 }
 
+// SimulateUnlock records a device unlock now, as OnUnlock does.
 func (cache *Cache) SimulateUnlock() {
 	cache.OnUnlock(UnlockEvent{At: time.Now().UTC()})
 }
