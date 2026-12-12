@@ -1,3 +1,11 @@
+# Release notes 1.8.6
+
+## Issues Fixed and Dependency Updates
+
+* github.com/openziti/sdk-golang: [v1.8.5 -> v1.8.6](https://github.com/openziti/sdk-golang/compare/v1.8.5...v1.8.6)
+    * [Issue #1115](https://github.com/openziti/sdk-golang/issues/1115) - [Backport-1.8] TOTP code requests hang when no listener is registered or a listener answers inline
+
+
 # Release notes 1.8.5
 
 ## What's New
