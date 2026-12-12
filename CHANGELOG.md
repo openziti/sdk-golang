@@ -1,3 +1,11 @@
+# Release notes 1.8.6
+
+## Issues Fixed and Dependency Updates
+
+* github.com/openziti/sdk-golang: [v1.8.5 -> v1.8.6](https://github.com/openziti/sdk-golang/compare/v1.8.5...v1.8.6)
+    * [Issue #1116](https://github.com/openziti/sdk-golang/issues/1116) - [Backport-1.8] Posture cache sends routers an alternating TOTP token on every pass
+
+
 # Release notes 1.8.5
 
 ## What's New
