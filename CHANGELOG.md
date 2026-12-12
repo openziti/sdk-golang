@@ -128,9 +128,17 @@
       capability bits advertised in the `Capabilities` header, currently `EOF`), `XgControl` (the
       control message types) and `XgControlHeader` (the control message header ids).
 
+* A hosting listener whose bind a router refuses waits before binding to that router again,
+  starting at about a second and doubling up to 30 seconds, where it used to bind again at once,
+  about once a millisecond. The wait resets once a bind to that router succeeds. A bind the router
+  refuses as not retriable closes the listener, as the same refusal already does when it arrives
+  after the bind. `ConnError` carries the router's retry hint as `RetryHint`.
+
 ## Issues Fixed and Dependency Updates
 
 * github.com/openziti/sdk-golang/v2: [v1.8.0 -> v2.0.0](https://github.com/openziti/sdk-golang/compare/v1.8.0...v2.0.0)
+    * [Issue #1111](https://github.com/openziti/sdk-golang/issues/1111) - Hosting listener re-binds in a tight loop when a router refuses the bind
+    * [Issue #1101](https://github.com/openziti/sdk-golang/issues/1101) - SDK doesn't renew API session certificates
     * [Issue #1052](https://github.com/openziti/sdk-golang/issues/1052) - Hosting listener blocks when a hosting connection closes with a full accept queue
     * [Issue #1079](https://github.com/openziti/sdk-golang/issues/1079) - SDK logs every payload, ack, read and write at debug level
     * [Issue #1070](https://github.com/openziti/sdk-golang/issues/1070) - Move xgress wire constants into edge_client.proto
