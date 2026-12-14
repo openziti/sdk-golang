@@ -1,3 +1,18 @@
+# Release notes 1.8.6
+
+## What's New
+
+* A hosting listener whose bind a router refuses waits before binding to that router again, starting
+  at about a second and doubling up to 30 seconds, where it used to bind again at once, about once a
+  millisecond. The wait resets once a bind to that router succeeds. A bind the router refuses as not
+  retriable closes the listener, as the same refusal already does when it arrives after the bind.
+
+## Issues Fixed and Dependency Updates
+
+* github.com/openziti/sdk-golang: [v1.8.5 -> v1.8.6](https://github.com/openziti/sdk-golang/compare/v1.8.5...v1.8.6)
+    * [Issue #1121](https://github.com/openziti/sdk-golang/issues/1121) - [Backport-1.8] Hosting listener re-binds in a tight loop when a router refuses the bind
+
+
 # Release notes 1.8.5
 
 ## What's New
@@ -14,6 +29,11 @@
   `CtrlClient.ApiSessionCertificate` field.
 * `CtrlClient.GetApiSessionPrivateKey` replaces the `CtrlClient.ApiSessionPrivateKey` field.
 * The `CtrlClient.ApiSessionCertInstance` field is removed.
+
+## Issues Fixed and Dependency Updates
+
+* github.com/openziti/sdk-golang: [v1.8.4 -> v1.8.5](https://github.com/openziti/sdk-golang/compare/v1.8.4...v1.8.5)
+    * [Issue #1103](https://github.com/openziti/sdk-golang/issues/1103) - [Backport-1.8] SDK doesn't renew API session certificates
 
 
 # Release notes 1.8.4

@@ -535,6 +535,9 @@ func (conn *edgeHostConn) listen(session *rest_model.SessionDetail, service *res
 	if replyMsg.ContentType == edge.ContentTypeStateClosed {
 		msg := string(replyMsg.Body)
 		logger.Errorf("bind request resulted in disconnect. msg: (%v)", msg)
+		if refusal := edge.ErrorFromMsg(replyMsg); refusal != nil {
+			return fmt.Errorf("attempt to use closed connection: %v (%w)", msg, refusal)
+		}
 		return fmt.Errorf("attempt to use closed connection: %v", msg)
 	}
 
