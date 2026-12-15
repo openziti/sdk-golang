@@ -83,6 +83,12 @@
   `Payload.Headers`, so that lookup read channel header 0 (`ConnectionIdHeader`). The message
   header that carries the UUID is `xgress.MinHeaderKey + int32(xgress.HeaderKeyUUID)`.
 
+* **`CtrlClient`'s API Session Certificate fields are now methods.** The context renews the
+  certificate concurrently (see What's New), so it is read and replaced through accessors that are
+  safe to call while that happens. `GetApiSessionCertificate` and `SetApiSessionCertificate` replace
+  the `ApiSessionCertificate` field, `GetApiSessionPrivateKey` replaces the `ApiSessionPrivateKey`
+  field, and the `ApiSessionCertInstance` field is removed.
+
 ## What's New
 
 * `CtrlClient.GetServiceEdgeRouters(serviceId)` — thin wrapper on the sessionless service-ER
@@ -128,14 +134,30 @@
       capability bits advertised in the `Capabilities` header, currently `EOF`), `XgControl` (the
       control message types) and `XgControlHeader` (the control message header ids).
 
+* SDK contexts now renew their API Session Certificates before they expire, at a random point
+  between two thirds and five sixths of the certificate's lifetime. An application that
+  authenticates with methods that aren't certificate backed (`JwtCredentials` or `UpdbCredentials`)
+  automatically obtains an API Session Certificate, and these were never renewed, so they expired and
+  connections dropped. `Options.ApiSessionCertCheckInterval` sets how often the context checks,
+  30 seconds by default. A failed renewal is retried with exponential backoff, the first retry
+  waiting at most five minutes, and an expired certificate whose renewal fails is dropped.
+
+* A hosting listener whose bind a router refuses waits before binding to that router again,
+  starting at about a second and doubling up to 30 seconds, where it used to bind again at once,
+  about once a millisecond. The wait resets once a bind to that router succeeds. A bind the router
+  refuses as not retriable closes the listener, as the same refusal already does when it arrives
+  after the bind. `ConnError` carries the router's retry hint as `RetryHint`.
+
 ## Issues Fixed and Dependency Updates
 
 * github.com/openziti/sdk-golang/v2: [v1.8.0 -> v2.0.0](https://github.com/openziti/sdk-golang/compare/v1.8.0...v2.0.0)
+    * [Issue #1111](https://github.com/openziti/sdk-golang/issues/1111) - Hosting listener re-binds in a tight loop when a router refuses the bind
+    * [Issue #1101](https://github.com/openziti/sdk-golang/issues/1101) - SDK doesn't renew API session certificates
+    * [Issue #1074](https://github.com/openziti/sdk-golang/issues/1074) - Legacy conn with a slow reader blocks every connection on its router channel
     * [Issue #1052](https://github.com/openziti/sdk-golang/issues/1052) - Hosting listener blocks when a hosting connection closes with a full accept queue
     * [Issue #1079](https://github.com/openziti/sdk-golang/issues/1079) - SDK logs every payload, ack, read and write at debug level
     * [Issue #1070](https://github.com/openziti/sdk-golang/issues/1070) - Move xgress wire constants into edge_client.proto
     * [Issue #1048](https://github.com/openziti/sdk-golang/issues/1048) - Write-failed payload is written to the peer as empty data, failing encrypted reads with invalid input
-    * [Issue #1074](https://github.com/openziti/sdk-golang/issues/1074) - Legacy conn with a slow reader blocks every connection on its router channel
     * [Issue #1036](https://github.com/openziti/sdk-golang/issues/1036) - Closing an SDK-hosted xgress conn before its circuit starts blocks for the circuit start timeout
     * [Issue #1041](https://github.com/openziti/sdk-golang/issues/1041) - Cost and precedence updates on a hosted service are lost when its listener rebinds
     * [Issue #1031](https://github.com/openziti/sdk-golang/issues/1031) - Service refresh retry panics in rand.Int63n when RefreshInterval is 10s or less

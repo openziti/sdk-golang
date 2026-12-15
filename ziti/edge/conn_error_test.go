@@ -60,8 +60,8 @@ func TestConnError_IsAndAs(t *testing.T) {
 }
 
 // TestConnRefusalError_ReadsStructuredError locks in the wire mapping: a StateClosed reply
-// carrying the router's structured error yields the classified cause and the failing check ids;
-// one without yields CauseUnknown with the message text preserved.
+// carrying the router's structured error yields the classified cause, the failing check ids and
+// the retry hint; one without yields CauseUnknown with the message text preserved.
 func TestConnRefusalError_ReadsStructuredError(t *testing.T) {
 	req := require.New(t)
 
@@ -87,18 +87,22 @@ func TestConnRefusalError_ReadsStructuredError(t *testing.T) {
 	err = ConnRefusalError(deniedReply, "ssh", "svc-1", "er-east", "r-1")
 	req.True(errors.Is(err, ErrAccessDenied))
 
-	// An unknown service maps to service-not-available.
-	invalidSvc := Error{Message: "service not found", Code: ErrorCodeInvalidService}
+	// An unknown service maps to service-not-available, keeping the router's retry hint.
+	invalidSvc := Error{Message: "service not found", Code: ErrorCodeInvalidService, RetryHint: RetryNotRetriable}
 	invalidSvcReply := NewStateClosedMsg(1, invalidSvc.Message)
 	invalidSvc.ApplyToMsg(invalidSvcReply)
 	err = ConnRefusalError(invalidSvcReply, "ssh", "svc-1", "er-east", "r-1")
 	req.True(errors.Is(err, ErrServiceNotAvailable))
+	req.True(errors.As(err, &connErr))
+	req.Equal(RetryNotRetriable, connErr.RetryHint)
 
 	// A reply with no structured error stays CauseUnknown but keeps the text.
 	bare := channel.NewMessage(ContentTypeStateClosed, []byte("boom"))
 	err = ConnRefusalError(bare, "ssh", "svc-1", "er-east", "r-1")
 	req.False(errors.Is(err, ErrPostureFailed))
 	req.Contains(err.Error(), "boom")
+	req.True(errors.As(err, &connErr))
+	req.Equal(RetryDefault, connErr.RetryHint)
 }
 
 // TestConnRefusalError_E2eeCodes locks in the mapping for the two DirectE2EE rejections: each
