@@ -47,6 +47,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/michaelquigley/pfxlog"
 	nfpem "github.com/openziti/foundation/v2/pem"
+	"github.com/openziti/foundation/v2/tlz"
 	nfx509 "github.com/openziti/foundation/v2/x509"
 	"github.com/openziti/identity"
 	"github.com/openziti/identity/certtools"
@@ -84,10 +85,18 @@ func (enFlags *EnrollmentFlags) GetCertPool() (*x509.CertPool, []*x509.Certifica
 }
 
 func ParseToken(tokenStr string) (*ziti.EnrollmentClaims, *jwt.Token, error) {
+	return ParseTokenWithTlsConfig(tokenStr, nil)
+}
+
+// ParseTokenWithTlsConfig parses tokenStr as an enrollment JWT and verifies it with the certificate the
+// issuer's server presents. A non-nil tlsOverride is applied over the process-wide tlz values on the
+// connection that reads that certificate.
+func ParseTokenWithTlsConfig(tokenStr string, tlsOverride *tlz.Config) (*ziti.EnrollmentClaims, *jwt.Token, error) {
 	parser := jwt.NewParser()
 	enrollmentClaims := &ziti.EnrollmentClaims{}
 	tokenStr = strings.TrimSpace(tokenStr)
-	jwtToken, err := parser.ParseWithClaims(tokenStr, enrollmentClaims, ValidateToken)
+	validator := &tokenValidator{tlsOverride: tlsOverride}
+	jwtToken, err := parser.ParseWithClaims(tokenStr, enrollmentClaims, validator.validate)
 
 	if err != nil {
 		return nil, nil, err
@@ -97,6 +106,19 @@ func ParseToken(tokenStr string) (*ziti.EnrollmentClaims, *jwt.Token, error) {
 }
 
 func ValidateToken(token *jwt.Token) (interface{}, error) {
+	validator := &tokenValidator{}
+	return validator.validate(token)
+}
+
+// tokenValidator supplies the key that verifies an enrollment JWT. A non-nil tlsOverride is applied over
+// the process-wide tlz values on the connection that reads the issuer's certificate.
+type tokenValidator struct {
+	tlsOverride *tlz.Config
+}
+
+// validate returns the public key of the certificate the token's issuer presents and stores that
+// certificate on the token's claims.
+func (self *tokenValidator) validate(token *jwt.Token) (interface{}, error) {
 	if token == nil {
 		return nil, errors.New("could not validate token, token is nil")
 	}
@@ -121,7 +143,7 @@ func ValidateToken(token *jwt.Token) (interface{}, error) {
 		return nil, errors.Errorf("could not validate token, issuer [%s] is not a valid url ", claims.Issuer)
 	}
 
-	cert, err := FetchServerCert(claims.Issuer)
+	cert, err := FetchServerCertWithTlsConfig(claims.Issuer, self.tlsOverride)
 
 	claims.SignatureCert = cert
 
@@ -304,16 +326,31 @@ func useSystemCasIfEmpty(caPool *x509.CertPool) *x509.CertPool {
 	}
 }
 
-func enrollUpdb(username, password string, token *ziti.EnrollmentClaims, caPool *x509.CertPool) (string, error) {
-	caPool = useSystemCasIfEmpty(caPool)
-	client := http.Client{
+// newHttpClient returns an HTTP client that verifies servers against caPool and presents certs. Its TLS
+// version range, curve preferences, and cipher suites are the process-wide tlz values.
+func newHttpClient(caPool *x509.CertPool, certs ...tls.Certificate) *http.Client {
+	return newHttpClientWithTlsConfig(caPool, nil, certs...)
+}
+
+// newHttpClientWithTlsConfig returns an HTTP client that verifies servers against caPool and presents
+// certs. A non-nil tlsOverride is applied over the process-wide tlz values.
+func newHttpClientWithTlsConfig(caPool *x509.CertPool, tlsOverride *tlz.Config, certs ...tls.Certificate) *http.Client {
+	tlsConfig := tlz.NewTlsConfig()
+	tlsOverride.Apply(tlsConfig)
+	tlsConfig.RootCAs = caPool
+	tlsConfig.Certificates = certs
+
+	return &http.Client{
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				RootCAs: caPool,
-			},
-			Proxy: http.ProxyFromEnvironment,
+			TLSClientConfig: tlsConfig,
+			Proxy:           http.ProxyFromEnvironment,
 		},
 	}
+}
+
+func enrollUpdb(username, password string, token *ziti.EnrollmentClaims, caPool *x509.CertPool) (string, error) {
+	caPool = useSystemCasIfEmpty(caPool)
+	client := newHttpClient(caPool)
 
 	body := gabs.New()
 	_, _ = body.Set(password, "password")
@@ -368,14 +405,7 @@ func enrollOTT(token *ziti.EnrollmentClaims, cfg *ziti.Config, caPool *x509.Cert
 	csrPem := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr})
 
 	caPool = useSystemCasIfEmpty(caPool)
-	client := http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				RootCAs: caPool,
-			},
-			Proxy: http.ProxyFromEnvironment,
-		},
-	}
+	client := newHttpClient(caPool)
 	resp, err := client.Post(token.EnrolmentUrl(), "application/x-pem-file", bytes.NewReader(csrPem))
 	if err != nil {
 		return err
@@ -449,15 +479,7 @@ func enrollCA(token *ziti.EnrollmentClaims, cfg *ziti.Config, caPool *x509.CertP
 		clientCert := id.Cert()
 
 		caPool = useSystemCasIfEmpty(caPool)
-		client := http.Client{
-			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{
-					RootCAs:      caPool,
-					Certificates: []tls.Certificate{*clientCert},
-				},
-				Proxy: http.ProxyFromEnvironment,
-			},
-		}
+		client := newHttpClient(caPool, *clientCert)
 		resp, err := client.Post(token.EnrolmentUrl(), "text/plain", bytes.NewReader([]byte{}))
 		if err != nil {
 			return err
@@ -485,15 +507,7 @@ func enrollCAAuto(enFlags EnrollmentFlags, cfg *ziti.Config, caPool *x509.CertPo
 		clientCert := id.Cert()
 
 		caPool = useSystemCasIfEmpty(caPool)
-		client := http.Client{
-			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{
-					RootCAs:      caPool,
-					Certificates: []tls.Certificate{*clientCert},
-				},
-				Proxy: http.ProxyFromEnvironment,
-			},
-		}
+		client := newHttpClient(caPool, *clientCert)
 
 		var postBody []byte
 
@@ -535,9 +549,20 @@ func enrollCAAuto(enFlags EnrollmentFlags, cfg *ziti.Config, caPool *x509.CertPo
 	}
 }
 
+// FetchServerCert returns the leaf certificate the server at urlRoot presents, without verifying it. The TLS
+// version range, curve preferences, and cipher suites are the process-wide tlz values.
 func FetchServerCert(urlRoot string) (*x509.Certificate, error) {
+	return FetchServerCertWithTlsConfig(urlRoot, nil)
+}
+
+// FetchServerCertWithTlsConfig returns the leaf certificate the server at urlRoot presents, without
+// verifying it. A non-nil tlsOverride is applied over the process-wide tlz values.
+func FetchServerCertWithTlsConfig(urlRoot string, tlsOverride *tlz.Config) (*x509.Certificate, error) {
+	tlsConfig := tlz.NewTlsConfig()
+	tlsOverride.Apply(tlsConfig)
+	tlsConfig.InsecureSkipVerify = true
 	tr := &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+		TLSClientConfig: tlsConfig,
 		Proxy:           http.ProxyFromEnvironment,
 	}
 	client := &http.Client{Transport: tr}
@@ -558,6 +583,12 @@ func FetchServerCert(urlRoot string) (*x509.Certificate, error) {
 // FetchCertificates will access the server insecurely to pull down the latest CA to be used to communicate with the
 // server adding certificates to the provided pool
 func FetchCertificates(urlRoot string, rootCaPool *x509.CertPool) []*x509.Certificate {
+	return FetchCertificatesWithTlsConfig(urlRoot, rootCaPool, nil)
+}
+
+// FetchCertificatesWithTlsConfig returns the CA certificates the server at urlRoot publishes, verifying
+// the server against rootCaPool. A non-nil tlsOverride is applied over the process-wide tlz values.
+func FetchCertificatesWithTlsConfig(urlRoot string, rootCaPool *x509.CertPool, tlsOverride *tlz.Config) []*x509.Certificate {
 	ctrlUrl, err := url.Parse(urlRoot)
 
 	if err != nil {
@@ -571,12 +602,7 @@ func FetchCertificates(urlRoot string, rootCaPool *x509.CertPool) []*x509.Certif
 		path = ctrlUrl.Path
 	}
 
-	httpClient := &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{RootCAs: rootCaPool},
-			Proxy:           http.ProxyFromEnvironment,
-		},
-	}
+	httpClient := newHttpClientWithTlsConfig(rootCaPool, tlsOverride)
 
 	clientRuntime := httptransport.NewWithClient(ctrlUrl.Host, path, rest_client_api_client.DefaultSchemes, httpClient)
 	clientRuntime.Consumers["application/pkcs7-mime"] = runtime.ConsumerFunc(func(reader io.Reader, i interface{}) error {
