@@ -128,6 +128,12 @@
       capability bits advertised in the `Capabilities` header, currently `EOF`), `XgControl` (the
       control message types) and `XgControlHeader` (the control message header ids).
 
+* ML-DSA JWTs (RFC 9964). The new `jwtmldsa` package registers the `ML-DSA-44`, `ML-DSA-65`
+  and `ML-DSA-87` algorithms with `golang-jwt`, and the SDK imports it. Enrollment and token
+  parsing then work against a controller whose signing key is ML-DSA. `jwtmldsa.SigningMethodFor`
+  picks the algorithm for a public key. ML-DSA needs Go 1.27; built with Go 1.26 the package
+  registers nothing.
+
 ## Issues Fixed and Dependency Updates
 
 * github.com/openziti/sdk-golang/v2: [v1.8.0 -> v2.0.0](https://github.com/openziti/sdk-golang/compare/v1.8.0...v2.0.0)
