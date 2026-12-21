@@ -146,6 +146,14 @@ const (
 	// DirectE2EECircuitTokenHeader carries the controller-signed circuit token. Sent on
 	// StateConnected to the dialer and on Dial to the host.
 	DirectE2EECircuitTokenHeader = int32(edge_client_pb.HeaderId_DirectE2EECircuitTokenHeader)
+
+	// Underlay addresses of the connection a tunneler relays, "ip:port" or "[ip]:port". The
+	// initiator pair goes on Connect, the terminator pair on dial success; the router copies
+	// them unchanged into the circuit's peer data (same numbers as the ctrl_msg keys).
+	TerminatorLocalAddressHeader  = int32(edge_client_pb.HeaderId_TerminatorLocalAddress)
+	TerminatorRemoteAddressHeader = int32(edge_client_pb.HeaderId_TerminatorRemoteAddress)
+	InitiatorLocalAddressHeader   = int32(edge_client_pb.HeaderId_InitiatorLocalAddress)
+	InitiatorRemoteAddressHeader  = int32(edge_client_pb.HeaderId_InitiatorRemoteAddress)
 )
 
 const (
