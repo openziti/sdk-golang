@@ -47,6 +47,10 @@ enum ContentType {
   ConnectV2Type = 60806;
   RouteCircuitType = 60807;
 
+  // E2eePeerToken carries one endpoint's peer-signed JWT for the libsodium E2EE mode. Each
+  // endpoint sends exactly one, before any Data message.
+  E2eePeerToken = 60808;
+
   PostureResponseType = 10800;
   ServicePostureStateRequestType = 108001;
   ServicePostureStateResponseType = 108002;
@@ -117,13 +121,10 @@ enum HeaderId {
   // structural index (-1 = no prior state). Not yet sent by the SDK or read by the router; the
   // initial feature always uses a full snapshot.
   ServiceSubscriptionIndex     = 1040;
-  // DirectE2EEModeHeader carries the asserted DirectE2EE mode. Sent on Connect, Bind and Dial
-  // by the initiator; on StateConnected and BindSuccess it carries the mode actually in effect,
-  // which is what tells a dialer whether to start TLS or fall back to legacy.
-  DirectE2EEModeHeader         = 1041;
-  // DirectE2EECircuitTokenHeader carries the controller-signed circuit token. Sent on
-  // StateConnected to the dialer and on Dial to the host.
-  DirectE2EECircuitTokenHeader = 1042;
+  // 1041 was DirectE2EEModeHeader and 1042 was DirectE2EECircuitTokenHeader. Nothing sent or
+  // read either one.
+  reserved 1041, 1042;
+  reserved "DirectE2EEModeHeader", "DirectE2EECircuitTokenHeader";
 
   // Underlay addresses of the connection an SDK relays (tunnelers), as "ip:port" or "[ip]:port".
   // The initiator pair is sent on Connect (local: the address the client connected to, remote:
@@ -150,6 +151,30 @@ enum HeaderId {
   XgRecvBufferSize = 2259;
   XgRTT            = 2260;
   XgPayloadRaw     = 2261;
+
+  // 3000-3999 is the E2EE range. 3000-3099 belongs to OpenZiti. An edge router relays the range
+  // from Connect to Dial, from the dial reply to StateConnected, and from Bind into the
+  // terminator's peer data.
+
+  // E2EESupportedModesHeader: string, the E2EE mode names the sender supports, separated by
+  // commas with no spaces, in no meaningful order. Sent by an SDK on Connect and Bind.
+  E2EESupportedModesHeader = 3000;
+  // E2EEDeterminedModeHeader: string, the one E2EE mode name the controller picked. "legacy" is
+  // a reserved value. Written by the controller only, delivered on Dial and StateConnected.
+  E2EEDeterminedModeHeader = 3001;
+  // E2EECircuitJWTHeader: the controller-signed Circuit JWT. Written by the controller only,
+  // delivered on Dial and StateConnected.
+  E2EECircuitJWTHeader     = 3002;
+  // E2EEDialNonceHeader: string, 16 to 64 characters from A-Z a-z 0-9 - _, unique per dial. Sent
+  // by an SDK on Connect.
+  E2EEDialNonceHeader      = 3003;
+  // E2EEFirstMessagesHeader: a marshalled E2EEFirstMessages. Sent by an SDK on Connect and
+  // consumed by the dial-side edge router, which does not relay it.
+  E2EEFirstMessagesHeader  = 3004;
+
+  // 3100-3999 is peer data an SDK sends to its peer. Edge routers and controllers relay it
+  // without reading it, so no HeaderId may be allocated here.
+  reserved 3100 to 3999;
 }
 
 enum Error {
@@ -171,11 +196,20 @@ enum Error {
   // PostureCheckFailed: policies grant access but their posture checks are failing. The
   // structured error's failingPostureCheckIds carries the failing check ids.
   PostureCheckFailed = 15;
-  // E2eeNoCommonMode: the two endpoints support no e2ee mode in common.
+  // E2eeNoCommonMode: the dialer and the host share no allowed E2EE mode.
   E2eeNoCommonMode = 16;
-  // E2eeDirectRequired: a legacy e2ee dial or bind was rejected because the network requires
-  // DirectE2EE.
-  E2eeDirectRequired = 17;
+  // E2eeLegacyNotAllowed: a dial or bind carried no E2EESupportedModesHeader and the network
+  // does not allow Legacy E2EE.
+  E2eeLegacyNotAllowed = 17;
+  // E2eeNoSupportedMode: the E2EESupportedModesHeader of a dial or bind holds no allowed mode.
+  E2eeNoSupportedMode = 18;
+  // E2eeInvalidDialNonce: the E2EEDialNonceHeader fails the length or character rules.
+  E2eeInvalidDialNonce = 19;
+  // E2eeHeaderTooLarge: a header in the E2EE range is over its size limit.
+  E2eeHeaderTooLarge = 20;
+  // E2eeChainTooLarge: the certificate chain of an E2eePeerToken is over 8 certificates or
+  // 32 KiB.
+  E2eeChainTooLarge = 21;
 }
 
 enum PrecedenceValue {
@@ -223,6 +257,9 @@ message RouterCapability {
     // BindSuccess indicates the router sends bind-success notifications. Also
     // advertised to older SDKs via the deprecated SupportsBindSuccess header.
     BindSuccess = 6;
+    // E2EE indicates the router relays the E2EE header range, enforces its size limits, checks
+    // the Circuit JWT, and sends the first messages of a dial.
+    E2EE = 7;
   }
 }
 
@@ -592,5 +629,23 @@ message XgControlHeader {
     UserVal   = 24;
     // Error: string, set on a response when the traceroute failed
     Error     = 25;
+  }
+}
+
+// E2EEFirstMessages holds the first edge messages a dialer wants sent down a new circuit, keyed
+// by E2EE mode name. The dial-side edge router sends the entry for the picked mode, in order,
+// as the first payload of the circuit and discards the other entries.
+message E2EEFirstMessages {
+  map<string, MessageList> modes = 1;
+
+  message MessageList {
+    repeated Message messages = 1;
+  }
+
+  // Message is one whole edge message.
+  message Message {
+    int32             contentType = 1;
+    map<int32, bytes> headers     = 2;
+    bytes             body        = 3;
   }
 }

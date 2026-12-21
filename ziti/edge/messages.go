@@ -89,6 +89,9 @@ const (
 
 	ContentTypeConnectV2    = int32(edge_client_pb.ContentType_ConnectV2Type)
 	ContentTypeRouteCircuit = int32(edge_client_pb.ContentType_RouteCircuitType)
+
+	// ContentTypeE2eePeerToken carries one endpoint's peer-signed JWT for the libsodium E2EE mode.
+	ContentTypeE2eePeerToken = int32(edge_client_pb.ContentType_E2eePeerToken)
 )
 
 const (
@@ -139,13 +142,6 @@ const (
 	ServiceIdentifierTypeHeader    = int32(edge_client_pb.HeaderId_ServiceIdentifierType)
 	ConnectRequestIdHeader         = int32(edge_client_pb.HeaderId_ConnectRequestId)
 	RouterCapabilitiesHeader       = int32(edge_client_pb.HeaderId_RouterCapabilities)
-	// DirectE2EEModeHeader carries the asserted DirectE2EE mode. Sent on Connect, Bind and Dial
-	// by the initiator; on StateConnected and BindSuccess it carries the mode actually in
-	// effect, which is what tells a dialer whether to start TLS or fall back to legacy.
-	DirectE2EEModeHeader = int32(edge_client_pb.HeaderId_DirectE2EEModeHeader)
-	// DirectE2EECircuitTokenHeader carries the controller-signed circuit token. Sent on
-	// StateConnected to the dialer and on Dial to the host.
-	DirectE2EECircuitTokenHeader = int32(edge_client_pb.HeaderId_DirectE2EECircuitTokenHeader)
 
 	// Underlay addresses of the connection a tunneler relays, "ip:port" or "[ip]:port". The
 	// initiator pair goes on Connect, the terminator pair on dial success; the router copies
@@ -154,6 +150,26 @@ const (
 	TerminatorRemoteAddressHeader = int32(edge_client_pb.HeaderId_TerminatorRemoteAddress)
 	InitiatorLocalAddressHeader   = int32(edge_client_pb.HeaderId_InitiatorLocalAddress)
 	InitiatorRemoteAddressHeader  = int32(edge_client_pb.HeaderId_InitiatorRemoteAddress)
+
+	// E2EESupportedModesHeader carries the E2EE mode names the sender supports, separated by
+	// commas. Sent on Connect and Bind.
+	E2EESupportedModesHeader = int32(edge_client_pb.HeaderId_E2EESupportedModesHeader)
+	// E2EEDeterminedModeHeader carries the E2EE mode the controller picked. Received on Dial
+	// and StateConnected.
+	E2EEDeterminedModeHeader = int32(edge_client_pb.HeaderId_E2EEDeterminedModeHeader)
+	// E2EECircuitJWTHeader carries the controller-signed Circuit JWT. Received on Dial and
+	// StateConnected.
+	E2EECircuitJWTHeader = int32(edge_client_pb.HeaderId_E2EECircuitJWTHeader)
+	// E2EEDialNonceHeader carries the dial nonce. Sent on Connect.
+	E2EEDialNonceHeader = int32(edge_client_pb.HeaderId_E2EEDialNonceHeader)
+	// E2EEFirstMessagesHeader carries a marshalled edge_client_pb.E2EEFirstMessages. Sent on
+	// Connect.
+	E2EEFirstMessagesHeader = int32(edge_client_pb.HeaderId_E2EEFirstMessagesHeader)
+
+	// E2EEPeerDataHeaderMin and E2EEPeerDataHeaderMax bound the header ids an SDK can use for
+	// peer data that edge routers and controllers relay without reading.
+	E2EEPeerDataHeaderMin = int32(3100)
+	E2EEPeerDataHeaderMax = int32(3999)
 )
 
 const (
@@ -173,7 +189,11 @@ const (
 	ErrorCodeAccessDenied                = uint32(edge_client_pb.Error_AccessDenied)
 	ErrorCodePostureCheckFailed          = uint32(edge_client_pb.Error_PostureCheckFailed)
 	ErrorCodeE2eeNoCommonMode            = uint32(edge_client_pb.Error_E2eeNoCommonMode)
-	ErrorCodeE2eeDirectRequired          = uint32(edge_client_pb.Error_E2eeDirectRequired)
+	ErrorCodeE2eeLegacyNotAllowed        = uint32(edge_client_pb.Error_E2eeLegacyNotAllowed)
+	ErrorCodeE2eeNoSupportedMode         = uint32(edge_client_pb.Error_E2eeNoSupportedMode)
+	ErrorCodeE2eeInvalidDialNonce        = uint32(edge_client_pb.Error_E2eeInvalidDialNonce)
+	ErrorCodeE2eeHeaderTooLarge          = uint32(edge_client_pb.Error_E2eeHeaderTooLarge)
+	ErrorCodeE2eeChainTooLarge           = uint32(edge_client_pb.Error_E2eeChainTooLarge)
 )
 
 type RetryHint byte
@@ -257,6 +277,10 @@ const (
 	// SupportsBindSuccessHeader boolean flag. Routers advertise both for
 	// backwards compatibility.
 	RouterCapabilityBindSuccess = int(edge_client_pb.RouterCapability_BindSuccess)
+
+	// RouterCapabilityE2EE indicates the router implements E2EE: it relays the E2EE header
+	// range, checks the Circuit JWT, and sends the first messages of a dial.
+	RouterCapabilityE2EE = int(edge_client_pb.RouterCapability_E2EE)
 )
 
 // IsRouterCapable checks whether a router hello header set includes the given capability bit.

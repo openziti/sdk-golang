@@ -42,11 +42,19 @@ const (
 	CauseServiceNotAvailable
 	// CauseNoCapableRouter means no connected edge router could carry the attempt.
 	CauseNoCapableRouter
-	// CauseE2eeNoCommonMode means the two endpoints support no e2ee mode in common.
+	// CauseE2eeNoCommonMode means the dialer and the host share no allowed E2EE mode.
 	CauseE2eeNoCommonMode
-	// CauseE2eeDirectRequired means a legacy e2ee attempt was rejected because the network
-	// requires DirectE2EE.
-	CauseE2eeDirectRequired
+	// CauseE2eeLegacyNotAllowed means the attempt carried no supported E2EE modes and the
+	// network does not allow Legacy E2EE.
+	CauseE2eeLegacyNotAllowed
+	// CauseE2eeNoSupportedMode means none of the E2EE modes the attempt offered is allowed.
+	CauseE2eeNoSupportedMode
+	// CauseE2eeInvalidDialNonce means the dial nonce fails the length or character rules.
+	CauseE2eeInvalidDialNonce
+	// CauseE2eeHeaderTooLarge means an E2EE header is over its size limit.
+	CauseE2eeHeaderTooLarge
+	// CauseE2eeChainTooLarge means the certificate chain of an E2eePeerToken is over its limit.
+	CauseE2eeChainTooLarge
 )
 
 func (c FailureCause) String() string {
@@ -63,8 +71,16 @@ func (c FailureCause) String() string {
 		return "no capable router"
 	case CauseE2eeNoCommonMode:
 		return "no common e2ee mode"
-	case CauseE2eeDirectRequired:
-		return "direct e2ee required"
+	case CauseE2eeLegacyNotAllowed:
+		return "legacy e2ee not allowed"
+	case CauseE2eeNoSupportedMode:
+		return "no supported e2ee mode"
+	case CauseE2eeInvalidDialNonce:
+		return "invalid e2ee dial nonce"
+	case CauseE2eeHeaderTooLarge:
+		return "e2ee header too large"
+	case CauseE2eeChainTooLarge:
+		return "e2ee certificate chain too large"
 	default:
 		return "unknown"
 	}
@@ -79,7 +95,12 @@ var (
 	ErrServiceNotAvailable = errors.New("service not available")
 	ErrNoCapableRouter     = errors.New("no capable router")
 	ErrE2eeNoCommonMode    = errors.New("no common e2ee mode")
-	ErrE2eeDirectRequired  = errors.New("direct e2ee required")
+
+	ErrE2eeLegacyNotAllowed = errors.New("legacy e2ee not allowed")
+	ErrE2eeNoSupportedMode  = errors.New("no supported e2ee mode")
+	ErrE2eeInvalidDialNonce = errors.New("invalid e2ee dial nonce")
+	ErrE2eeHeaderTooLarge   = errors.New("e2ee header too large")
+	ErrE2eeChainTooLarge    = errors.New("e2ee certificate chain too large")
 )
 
 // ConnError is the typed failure a dial or bind returns: what was attempted (service, router)
@@ -146,8 +167,16 @@ func (e *ConnError) Is(target error) bool {
 		return e.Cause == CauseNoCapableRouter
 	case ErrE2eeNoCommonMode:
 		return e.Cause == CauseE2eeNoCommonMode
-	case ErrE2eeDirectRequired:
-		return e.Cause == CauseE2eeDirectRequired
+	case ErrE2eeLegacyNotAllowed:
+		return e.Cause == CauseE2eeLegacyNotAllowed
+	case ErrE2eeNoSupportedMode:
+		return e.Cause == CauseE2eeNoSupportedMode
+	case ErrE2eeInvalidDialNonce:
+		return e.Cause == CauseE2eeInvalidDialNonce
+	case ErrE2eeHeaderTooLarge:
+		return e.Cause == CauseE2eeHeaderTooLarge
+	case ErrE2eeChainTooLarge:
+		return e.Cause == CauseE2eeChainTooLarge
 	}
 	return false
 }
@@ -166,8 +195,16 @@ func failureCauseFromCode(code uint32) FailureCause {
 		return CauseServiceNotAvailable
 	case ErrorCodeE2eeNoCommonMode:
 		return CauseE2eeNoCommonMode
-	case ErrorCodeE2eeDirectRequired:
-		return CauseE2eeDirectRequired
+	case ErrorCodeE2eeLegacyNotAllowed:
+		return CauseE2eeLegacyNotAllowed
+	case ErrorCodeE2eeNoSupportedMode:
+		return CauseE2eeNoSupportedMode
+	case ErrorCodeE2eeInvalidDialNonce:
+		return CauseE2eeInvalidDialNonce
+	case ErrorCodeE2eeHeaderTooLarge:
+		return CauseE2eeHeaderTooLarge
+	case ErrorCodeE2eeChainTooLarge:
+		return CauseE2eeChainTooLarge
 	default:
 		return CauseUnknown
 	}
