@@ -32,6 +32,7 @@ import (
 	"github.com/openziti/sdk-golang/v2/secretstream/kx"
 	"github.com/openziti/sdk-golang/v2/xgress"
 	"github.com/openziti/sdk-golang/v2/ziti/edge"
+	"github.com/openziti/sdk-golang/v2/ziti/edge/e2ee"
 	"github.com/sirupsen/logrus"
 )
 
@@ -82,6 +83,10 @@ type edgeHostConn struct {
 	// keyPair contains the cryptographic keys used for end-to-end encryption
 	// when crypto is enabled. Used during client connection handshake.
 	keyPair *kx.KeyPair
+
+	// e2eeOffer is the E2EE offer this connection sent on its bind. Each dial request is
+	// checked against it. Nil when the bind negotiates no E2EE mode.
+	e2eeOffer *e2ee.Offer
 
 	// data stores arbitrary service-level context information that can be
 	// accessed by the hosting application. This might include service configuration,
@@ -288,6 +293,15 @@ func (conn *edgeHostConn) newChildConnection(message *channel.Message, ch edge.S
 	if conn.token != token {
 		logger.Warn("invalid token")
 		reply := edge.NewDialFailedMsg(conn.Id(), "invalid token")
+		reply.ReplyTo(message)
+		if err := reply.WithTimeout(5 * time.Second).SendAndWaitForWire(ch.GetControlSender()); err != nil {
+			logger.WithError(err).Error("failed to send reply to dial request")
+		}
+		return
+	}
+
+	if err := checkE2EEReply(logger, conn.e2eeOffer, message, circuitId); err != nil {
+		reply := edge.NewDialFailedMsg(conn.Id(), err.Error())
 		reply.ReplyTo(message)
 		if err := reply.WithTimeout(5 * time.Second).SendAndWaitForWire(ch.GetControlSender()); err != nil {
 			logger.WithError(err).Error("failed to send reply to dial request")
@@ -593,10 +607,11 @@ func (conn *edgeHostConn) listen(session *rest_model.SessionDetail, service *res
 
 	logger.Debug("sending bind request to edge router")
 	var pub []byte
-	if conn.crypto {
+	if conn.crypto && sendsLegacyKey(conn.e2eeOffer) {
 		pub = conn.keyPair.Public()
 	}
 	bindRequest := edge.NewBindMsg(conn.Id(), *session.Token, pub, options)
+	applyE2EEOffer(conn.e2eeOffer, bindRequest)
 	conn.TraceMsg("listen", bindRequest)
 	replyMsg, err := bindRequest.WithTimeout(5 * time.Second).SendForReply(conn.GetControlSender())
 	if err != nil {

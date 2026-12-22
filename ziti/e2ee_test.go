@@ -20,12 +20,15 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/openziti/edge-api/rest_model"
+	"github.com/openziti/sdk-golang/v2/ziti/edge"
 	"github.com/stretchr/testify/require"
 )
 
@@ -209,5 +212,117 @@ func Test_e2eeSettings_supportedModes(t *testing.T) {
 		modes := settings.supportedModes([]string{"tls13"})
 
 		require.Empty(t, modes)
+	})
+}
+
+func Test_newE2EENegotiation(t *testing.T) {
+	t.Run("offers the implemented modes the network allows", func(t *testing.T) {
+		settings := &e2eeSettings{controllerCapable: true, allowedModes: []string{"libsodium"}, allowLegacy: false}
+
+		negotiation := newE2EENegotiation(settings, []string{"tls13", "libsodium"}, "service1", "identity1", &tls.Certificate{}, nil)
+
+		require.Equal(t, []string{"libsodium"}, negotiation.SupportedModes)
+		require.False(t, negotiation.AllowLegacy)
+		require.Equal(t, "identity/identity1", negotiation.Endpoint)
+		require.Equal(t, "service1", negotiation.ServiceId)
+	})
+
+	t.Run("offers no mode without a usable certificate", func(t *testing.T) {
+		settings := &e2eeSettings{controllerCapable: true, allowedModes: []string{"libsodium"}, allowLegacy: true}
+
+		negotiation := newE2EENegotiation(settings, []string{"libsodium"}, "service1", "identity1", nil, nil)
+
+		require.Empty(t, negotiation.SupportedModes)
+		require.True(t, negotiation.AllowLegacy)
+	})
+
+	t.Run("returns nothing when the controller lacks the E2EE capability", func(t *testing.T) {
+		settings := &e2eeSettings{allowedModes: []string{"libsodium"}, allowLegacy: true}
+
+		negotiation := newE2EENegotiation(settings, []string{"libsodium"}, "service1", "identity1", &tls.Certificate{}, nil)
+
+		require.Nil(t, negotiation)
+	})
+}
+
+// settingsLoader counts the loads of E2EE settings and returns a new value for each.
+type settingsLoader struct {
+	calls int
+	err   error
+}
+
+func (self *settingsLoader) load() (*e2eeSettings, error) {
+	self.calls++
+	if self.err != nil {
+		return nil, self.err
+	}
+	return &e2eeSettings{controllerCapable: true}, nil
+}
+
+func Test_e2eeState(t *testing.T) {
+	t.Run("loads the settings once and keeps them", func(t *testing.T) {
+		state := &e2eeState{}
+		loader := &settingsLoader{}
+		first, err := state.getSettings(loader.load)
+		require.NoError(t, err)
+
+		second, err := state.getSettings(loader.load)
+
+		require.NoError(t, err)
+		require.Same(t, first, second)
+		require.Equal(t, 1, loader.calls)
+	})
+
+	t.Run("loads the settings again after they are forgotten", func(t *testing.T) {
+		state := &e2eeState{}
+		loader := &settingsLoader{}
+		first, err := state.getSettings(loader.load)
+		require.NoError(t, err)
+		state.forgetSettings()
+
+		second, err := state.getSettings(loader.load)
+
+		require.NoError(t, err)
+		require.NotSame(t, first, second)
+		require.Equal(t, 2, loader.calls)
+	})
+
+	t.Run("keeps nothing from a failed load", func(t *testing.T) {
+		state := &e2eeState{}
+		loader := &settingsLoader{err: errors.New("controller unreachable")}
+		_, err := state.getSettings(loader.load)
+		require.Error(t, err)
+		loader.err = nil
+
+		settings, err := state.getSettings(loader.load)
+
+		require.NoError(t, err)
+		require.NotNil(t, settings)
+		require.Equal(t, 2, loader.calls)
+	})
+
+	t.Run("keeps one key set", func(t *testing.T) {
+		state := &e2eeState{}
+		first := state.getKeySet(nil)
+
+		second := state.getKeySet(nil)
+
+		require.Same(t, first, second)
+	})
+}
+
+func Test_isE2EESettingsDenial(t *testing.T) {
+	t.Run("is true for the E2EE denials of stale settings", func(t *testing.T) {
+		for _, cause := range []edge.FailureCause{edge.CauseE2eeNoSupportedMode, edge.CauseE2eeNoCommonMode, edge.CauseE2eeLegacyNotAllowed} {
+			err := fmt.Errorf("unable to dial: %w", &edge.ConnError{Cause: cause})
+
+			require.True(t, isE2EESettingsDenial(err), cause.String())
+		}
+	})
+
+	t.Run("is false for other failures and for no failure", func(t *testing.T) {
+		require.False(t, isE2EESettingsDenial(&edge.ConnError{Cause: edge.CauseAccessDenied}))
+		require.False(t, isE2EESettingsDenial(&edge.ConnError{Cause: edge.CauseE2eeInvalidDialNonce}))
+		require.False(t, isE2EESettingsDenial(nil))
 	})
 }

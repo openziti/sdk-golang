@@ -25,12 +25,16 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/michaelquigley/pfxlog"
 	"github.com/openziti/edge-api/rest_client_api_client/informational"
 	"github.com/openziti/edge-api/rest_model"
+	"github.com/openziti/foundation/v2/stringz"
 	apis "github.com/openziti/sdk-golang/v2/edge-apis"
+	"github.com/openziti/sdk-golang/v2/ziti/edge"
 	"github.com/openziti/sdk-golang/v2/ziti/edge/e2ee"
 )
 
@@ -219,8 +223,120 @@ func readKeySetDocument(client *http.Client, keySetUrl string) ([]byte, error) {
 	return document, nil
 }
 
+// implementedE2EEModes holds the E2EE modes this SDK implements.
+var implementedE2EEModes []string
+
+// e2eeState holds what a context keeps between dials and binds to negotiate E2EE: the E2EE
+// settings of the network and the controller key set.
+type e2eeState struct {
+	lock     sync.Mutex
+	settings *e2eeSettings
+	keySet   *e2ee.KeySet
+}
+
+// getSettings returns the kept E2EE settings. It calls load when none are kept.
+func (self *e2eeState) getSettings(load func() (*e2eeSettings, error)) (*e2eeSettings, error) {
+	self.lock.Lock()
+	defer self.lock.Unlock()
+
+	if self.settings != nil {
+		return self.settings, nil
+	}
+
+	settings, err := load()
+	if err != nil {
+		return nil, err
+	}
+	self.settings = settings
+	return settings, nil
+}
+
+// forgetSettings drops the kept E2EE settings. The next getSettings loads them again.
+func (self *e2eeState) forgetSettings() {
+	self.lock.Lock()
+	defer self.lock.Unlock()
+	self.settings = nil
+}
+
+// getKeySet returns the kept controller key set. It creates one that gets its document from
+// read when none is kept.
+func (self *e2eeState) getKeySet(read func() ([]byte, error)) *e2ee.KeySet {
+	self.lock.Lock()
+	defer self.lock.Unlock()
+
+	if self.keySet == nil {
+		self.keySet = e2ee.NewKeySet(read)
+	}
+	return self.keySet
+}
+
+// isE2EESettingsDenial reports whether err is a denial that an edge router or a controller
+// gives an endpoint whose E2EE settings differ from the network's.
+func isE2EESettingsDenial(err error) bool {
+	return errors.Is(err, edge.ErrE2eeNoSupportedMode) ||
+		errors.Is(err, edge.ErrE2eeNoCommonMode) ||
+		errors.Is(err, edge.ErrE2eeLegacyNotAllowed)
+}
+
+// newE2EENegotiation returns what a dial or a bind of the service offers for E2EE. It offers
+// the implemented modes the network allows when cert is not nil, and no modes otherwise. It
+// returns nil when the controller does not implement E2EE.
+func newE2EENegotiation(settings *e2eeSettings, implemented []string, serviceId string, identityId string, cert *tls.Certificate, keyfunc jwt.Keyfunc) *e2ee.Negotiation {
+	if !settings.controllerCapable {
+		return nil
+	}
+
+	negotiation := &e2ee.Negotiation{
+		AllowLegacy: settings.allowLegacy,
+		Endpoint:    "identity/" + identityId,
+		ServiceId:   serviceId,
+		Certificate: cert,
+		Keyfunc:     keyfunc,
+	}
+
+	if cert != nil {
+		negotiation.SupportedModes = settings.supportedModes(implemented)
+	}
+
+	return negotiation
+}
+
+// e2eeNegotiation returns what a dial or a bind of service offers for E2EE. It returns nil,
+// which leaves the dial or bind on Legacy E2EE, when this SDK implements no mode, when the
+// controller does not implement E2EE, and when the E2EE settings cannot be read.
+func (context *ContextImpl) e2eeNegotiation(service *rest_model.ServiceDetail) *e2ee.Negotiation {
+	if len(implementedE2EEModes) == 0 {
+		return nil
+	}
+
+	logger := pfxlog.Logger().WithField("serviceId", stringz.OrEmpty(service.ID))
+
+	settings, err := context.e2ee.getSettings(context.CtrlClt.loadE2EESettings)
+	if err != nil {
+		logger.WithError(err).Warn("could not read the E2EE settings, offering no E2EE mode")
+		return nil
+	}
+
+	apiSession := context.CtrlClt.GetCurrentApiSession()
+	if apiSession == nil {
+		return nil
+	}
+
+	var cert *tls.Certificate
+	if settings.controllerCapable {
+		if cert, err = context.CtrlClt.e2eeCertificate(settings, time.Now()); err != nil {
+			logger.WithError(err).Warn("no certificate usable for E2EE, offering no E2EE mode")
+			cert = nil
+		}
+	}
+
+	keySet := context.e2ee.getKeySet(context.CtrlClt.readControllerKeySet)
+
+	return newE2EENegotiation(settings, implementedE2EEModes, stringz.OrEmpty(service.ID), apiSession.GetIdentityId(), cert, keySet.Keyfunc)
+}
+
 // loadE2EESettings requests the controller's version and returns the E2EE settings it reports.
-// Every call sends a request, as the network settings can change between dials.
+// Every call sends a request.
 func (self *CtrlClient) loadE2EESettings() (*e2eeSettings, error) {
 	result, err := self.API.Informational.ListVersion(informational.NewListVersionParams())
 	if err != nil {
