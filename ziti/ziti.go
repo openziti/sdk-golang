@@ -2620,7 +2620,7 @@ func (context *ContextImpl) getXgressEnv() xgress.Env {
 	context.lock.Lock()
 	defer context.lock.Unlock()
 	if context.xgressEnv == nil {
-		context.xgressEnv = NewXgressEnv(context.closeNotify, context.metrics)
+		context.xgressEnv = NewXgressEnv(context.metrics)
 	}
 	return context.xgressEnv
 }

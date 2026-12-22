@@ -77,6 +77,10 @@ type ControlReceiver interface {
 }
 
 type Env interface {
+	// GetPayloadIngester returns the pool that accepts received payloads off the goroutine calling
+	// SendPayload, or nil to accept them on that goroutine. With nil, payloads reach the receive buffer
+	// in the order SendPayload is called, and ForwardAcknowledgement is called on that goroutine too,
+	// so it must not block.
 	GetPayloadIngester() *PayloadIngester
 	GetMetrics() Metrics
 }
@@ -460,7 +464,11 @@ func (self *Xgress) SendPayload(payload *Payload, _ time.Duration, _ PayloadType
 	}
 
 	atomic.StoreInt64(&self.timeOfLastRxFromLink, time.Now().UnixMilli())
-	self.dataPlane.GetPayloadIngester().ingest(payload, self)
+	if ingester := self.dataPlane.GetPayloadIngester(); ingester != nil {
+		ingester.ingest(payload, self)
+	} else {
+		self.acceptPayload(payload)
+	}
 
 	return nil
 }
@@ -497,7 +505,9 @@ func (self *Xgress) acceptPayload(payload *Payload) {
 		go self.payloadBuffer.run()
 
 		if peerSentCapabilities {
-			self.sendCapabilitiesResponse()
+			// Buffering the response can wait for window space, which only acks taken in on the
+			// goroutine accepting payloads free up.
+			go self.sendCapabilitiesResponse()
 		}
 
 		if !self.flags.IsSet(rxPushModeFlag) {
@@ -746,7 +756,7 @@ func (self *Xgress) sendCapabilitiesResponse() {
 			HeaderKeyCapabilities: self.capabilitiesHeader(),
 		},
 	}
-	_ = self.forwardPayloadAsync(payload, context.Background())
+	_ = self.forwardPayload(payload, context.Background())
 }
 
 func (self *Xgress) sendEOF() {
@@ -1053,18 +1063,6 @@ func (self *Xgress) sendUnchunkedBuffer(buf []byte, headers map[uint8][]byte, ct
 }
 
 func (self *Xgress) forwardPayload(payload *Payload, ctx context.Context) error {
-	return self.forwardPayloadImpl(payload, ctx, false)
-}
-
-// forwardPayloadAsync buffers the payload synchronously (preserving send-buffer ordering and
-// sequence numbering) but runs the dataPlane.ForwardPayload call in a goroutine. Use this
-// when forwardPayload is called from within the payload-ingester pool worker to avoid
-// deadlocking on pool re-entry.
-func (self *Xgress) forwardPayloadAsync(payload *Payload, ctx context.Context) error {
-	return self.forwardPayloadImpl(payload, ctx, true)
-}
-
-func (self *Xgress) forwardPayloadImpl(payload *Payload, ctx context.Context, async bool) error {
 	var sendCallback func()
 	var err error
 
@@ -1085,15 +1083,8 @@ func (self *Xgress) forwardPayloadImpl(payload *Payload, ctx context.Context, as
 		peekHandler.Rx(self, payload)
 	}
 
-	if async {
-		go func() {
-			self.dataPlane.ForwardPayload(payload, self, ctx)
-			sendCallback()
-		}()
-	} else {
-		self.dataPlane.ForwardPayload(payload, self, ctx)
-		sendCallback()
-	}
+	self.dataPlane.ForwardPayload(payload, self, ctx)
+	sendCallback()
 	return nil
 }
 
@@ -1134,6 +1125,14 @@ func (self *Xgress) SendEmptyAck() {
 	ack.RecvBufferSize = self.linkRxBuffer.Size()
 	atomic.StoreUint32(&self.lastBufferSizeSent, ack.RecvBufferSize)
 	self.dataPlane.ForwardAcknowledgement(ack, self.address)
+}
+
+// RefreshAckBufferSize sets ack's receive buffer size to the buffer's current size and records it as
+// the last size sent. A data plane that sends acks some time after ForwardAcknowledgement hands them
+// over calls it just before marshalling one, so the sender sees the size when the ack is sent.
+func (self *Xgress) RefreshAckBufferSize(ack *Acknowledgement) {
+	ack.RecvBufferSize = self.linkRxBuffer.Size()
+	atomic.StoreUint32(&self.lastBufferSizeSent, ack.RecvBufferSize)
 }
 
 func (self *Xgress) GetSequence() uint64 {

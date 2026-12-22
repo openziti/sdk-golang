@@ -206,19 +206,21 @@ func (conn *edgeConnLegacy) Read(p []byte) (int, error) {
 
 func (conn *edgeConnLegacy) Close() error {
 	pfxlog.Logger().WithField("connId", strconv.Itoa(int(conn.Id()))).WithField("circuitId", conn.circuitId).Debug("closing edge conn")
+	conn.flags.Set(flagClosedByApp, true)
 	conn.close(true)
 	return nil
 }
 
 // close performs the full close sequence for a legacy conn: atomic close flip,
-// propagate FIN, drop what is queued for the reader, optionally notify the
-// router, and remove this sink from the mux. Safe to call multiple times; only
-// the first call does work.
+// propagate FIN, drop what is queued for the reader, end a write still waiting
+// to send, optionally notify the router, and remove this sink from the mux.
+// Safe to call multiple times; only the first call does work.
 func (conn *edgeConnLegacy) close(notifyCtrl bool) {
 	if !conn.beginClose() {
 		return
 	}
 	conn.readQ.Discard()
+	conn.msgCh.CancelWrites()
 	log := pfxlog.Logger().WithField("connId", int(conn.Id())).WithField("marker", conn.marker).WithField("circuitId", conn.circuitId)
 	log.Debug("close: begin")
 	defer log.Debug("close: end")

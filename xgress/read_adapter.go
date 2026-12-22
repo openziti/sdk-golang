@@ -18,17 +18,19 @@ package xgress
 
 import (
 	"errors"
+	"os"
 	"sync/atomic"
 	"time"
 )
 
 // ReadTimeout is returned by ReadAdapter.ReadPayload when the read deadline expires
-// before a payload is available.
+// before a payload is available. It wraps os.ErrDeadlineExceeded.
 type ReadTimeout struct{}
 
 func (ReadTimeout) Error() string   { return "read deadline exceeded" }
 func (ReadTimeout) Timeout() bool   { return true }
 func (ReadTimeout) Temporary() bool { return true }
+func (ReadTimeout) Unwrap() error   { return os.ErrDeadlineExceeded }
 
 // NewReadAdapter creates a ReadAdapter for pull-based payload reading from an Xgress.
 func NewReadAdapter(x *Xgress) *ReadAdapter {

@@ -208,10 +208,8 @@ func newTestCircuit(mode adapterMode) *testCircuit {
 		tc.dstRA = tc.dst.NewReadAdapter()
 	}
 
-	// Wire data planes: src forwards to dst and vice versa.
-	// Each side gets its own PayloadIngester to avoid deadlock — a pool worker
-	// handling acceptPayload may call sendCapabilitiesResponse back to the peer,
-	// which queues into the peer's ingester. A shared single-worker pool deadlocks.
+	// Wire data planes: src forwards to dst and vice versa, each through its own
+	// PayloadIngester, as each end of a circuit through routers has its own.
 	tc.src.dataPlane = &circuitAdapter{
 		peer:            tc.dst,
 		payloadIngester: NewPayloadIngester(tc.closeNotify),

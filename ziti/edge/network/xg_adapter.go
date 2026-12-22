@@ -22,6 +22,7 @@ var errXgressClosed = errors.New("xgress closed")
 
 type XgAdapter struct {
 	sender       RouterSender
+	acks         *ackSender
 	connId       uint32
 	circuitId    string
 	mux          edge.ConnMux[any]
@@ -155,15 +156,17 @@ func (self *XgAdapter) ForwardControlMessage(control *xgress.Control, x *xgress.
 	}
 }
 
+// ForwardAcknowledgement queues ack to be sent without waiting on the router channel, since it is
+// called on the channel's receive goroutine.
 func (self *XgAdapter) ForwardAcknowledgement(ack *xgress.Acknowledgement, address xgress.Address) {
-	msg := ack.Marshall()
-	if err := self.sender.SendAcknowledgement(msg); err != nil {
-		pfxlog.Logger().WithError(err).Error("failed to send acknowledgement")
-	}
+	self.acks.queue(ack)
 }
 
+// GetPayloadIngester returns nil, so the xgress accepts each payload on the receive goroutine of the
+// channel underlay it arrived on, in order with the other messages on that underlay: a StateClosed
+// can't end the stream ahead of payloads the router sent before it on the same underlay.
 func (self *XgAdapter) GetPayloadIngester() *xgress.PayloadIngester {
-	return self.env.GetPayloadIngester()
+	return nil
 }
 
 func (self *XgAdapter) GetMetrics() xgress.Metrics {

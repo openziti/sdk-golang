@@ -202,12 +202,7 @@ func newTestHostConnOn(t *testing.T, ch *wireTestChannel) *edgeHostConn {
 	service.ID = &id
 	hostConn := router.NewListenConn(service, &rest_model.SessionDetail{Token: &token}, &edge.ListenOptions{}, nil)
 
-	envCloseNotify := make(chan struct{})
-	t.Cleanup(func() { close(envCloseNotify) })
-	env := &testXgressEnv{
-		payloadIngester: xgress.NewPayloadIngester(envCloseNotify),
-		metrics:         xgress.NewMetrics(metrics.NewRegistry("test", nil)),
-	}
+	env := &testXgressEnv{metrics: xgress.NewMetrics(metrics.NewRegistry("test", nil))}
 	hostConn.envF = func() xgress.Env { return env }
 	return hostConn
 }

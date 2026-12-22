@@ -18,6 +18,7 @@ package edge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -174,6 +175,11 @@ func (p DialProtocol) String() string {
 	}
 }
 
+// ServiceConn is a connection to a ziti service. It closes as a net.Conn does: once Close is called,
+// Read and Write, including any already waiting, fail with an error wrapping net.ErrClosed. When the
+// connection is closed any other way, as when the other side closes it, Read returns what the
+// connection still holds, then io.EOF, and Write fails. A read or write deadline that passes fails the
+// call with an error wrapping os.ErrDeadlineExceeded.
 type ServiceConn interface {
 	net.Conn
 	CloseWriter
@@ -195,13 +201,13 @@ type Conn interface {
 	CompleteAcceptFailed(err error)
 }
 
-const forever = time.Hour * 24 * 365 * 100
-
 type MsgChannel struct {
 	SdkChannel
 	id            uint32
 	msgIdSeq      *sequence.Sequence
 	writeDeadline time.Time
+	writeCtx      context.Context
+	cancelWrites  context.CancelFunc
 	trace         bool
 	flags         concurrenz.AtomicBitSet
 }
@@ -220,11 +226,22 @@ func NewEdgeMsgChannel(ch SdkChannel, connId uint32) *MsgChannel {
 		pfxlog.Logger().Info("Ziti message tracing ENABLED")
 	}
 
+	writeCtx, cancelWrites := context.WithCancel(context.Background())
 	return &MsgChannel{
-		SdkChannel: ch,
-		id:         connId,
-		msgIdSeq:   sequence.NewSequence(),
-		trace:      traceEnabled,
+		SdkChannel:   ch,
+		id:           connId,
+		msgIdSeq:     sequence.NewSequence(),
+		writeCtx:     writeCtx,
+		cancelWrites: cancelWrites,
+		trace:        traceEnabled,
+	}
+}
+
+// CancelWrites ends the channel's writes: a write waiting to send returns an error, and so does every
+// later write. It is safe to call more than once.
+func (ec *MsgChannel) CancelWrites() {
+	if ec.cancelWrites != nil {
+		ec.cancelWrites()
 	}
 }
 
@@ -268,14 +285,20 @@ func (ec *MsgChannel) WriteTraced(data []byte, msgUUID []byte, hdrs map[int32][]
 	// NOTE: We need to wait for the buffer to be on the wire before returning. The Writer contract
 	//       states that buffers are not allowed be retained, and if we have it queued asynchronously
 	//       it is retained, and we can cause data corruption
-	var err error
-	if ec.writeDeadline.IsZero() {
-		err = msg.WithTimeout(forever).SendAndWaitForWire(ec.GetDefaultSender())
-	} else {
-		err = msg.WithTimeout(time.Until(ec.writeDeadline)).SendAndWaitForWire(ec.GetDefaultSender())
+	ctx := ec.writeCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if !ec.writeDeadline.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, ec.writeDeadline)
+		defer cancel()
 	}
 
-	if err != nil {
+	if err := msg.WithContext(ctx).SendAndWaitForWire(ec.GetDefaultSender()); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return 0, os.ErrDeadlineExceeded
+		}
 		return 0, err
 	}
 

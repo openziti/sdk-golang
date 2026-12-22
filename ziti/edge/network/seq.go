@@ -1,6 +1,7 @@
 package network
 
 import (
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -11,6 +12,8 @@ import (
 
 var ErrClosed = errors.New("sequencer closed")
 
+// ReadTimout is returned by a read whose deadline passes before data arrives. It wraps
+// os.ErrDeadlineExceeded.
 type ReadTimout struct{}
 
 func (r ReadTimout) Error() string {
@@ -23,6 +26,10 @@ func (r ReadTimout) Timeout() bool {
 
 func (r ReadTimout) Temporary() bool {
 	return true
+}
+
+func (r ReadTimout) Unwrap() error {
+	return os.ErrDeadlineExceeded
 }
 
 // NewNoopSequencer returns a FIFO that hands values to a single reader in the order they were put.
