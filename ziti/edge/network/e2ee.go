@@ -190,6 +190,7 @@ func (base *edgeConnBase) establishLibsodiumClient(circuit *e2ee.Circuit, w io.W
 	}
 
 	base.crypto = true
+	base.e2eeMode = circuit.Mode
 	base.keyPair = keyPair
 
 	if err = base.establishClientCryptoTo(keyPair, peerKey, edge.CryptoMethodLibsodium, w); err != nil {
@@ -242,6 +243,7 @@ func (base *edgeConnBase) establishLibsodiumServer(circuit *e2ee.Circuit, w io.W
 	}
 
 	base.crypto = true
+	base.e2eeMode = circuit.Mode
 	base.keyPair = keyPair
 
 	txHeader, err := base.establishServerCrypto(keyPair, peerKey, edge.CryptoMethodLibsodium)

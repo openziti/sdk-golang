@@ -536,6 +536,8 @@ func Test_Libsodium(t *testing.T) {
 		require.NoError(t, <-hostResult)
 		require.True(t, dialer.crypto)
 		require.True(t, host.crypto)
+		require.Equal(t, e2ee.ModeLibsodium, dialer.baseState()["e2eeMode"])
+		require.Equal(t, e2ee.ModeLegacy, dialerLink.newBase().baseState()["e2eeMode"])
 		_, err = dialer.writeTo([]byte("to the host"), dialerLink)
 		require.NoError(t, err)
 		_, err = host.writeTo([]byte("to the dialer"), hostLink)
