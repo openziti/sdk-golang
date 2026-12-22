@@ -395,9 +395,11 @@ func (buffer *LinkSendBuffer) receiveAcknowledgement(ack *Acknowledgement) {
 			log.Tracef("removing payload %v with size %v. payload buffer size: %v",
 				txPayload.payload.Sequence, len(txPayload.payload.Data), buffer.linkSendBufferSize)
 
-			if buffer.successfulAcks >= buffer.x.Options.TxPortalIncreaseThresh {
+			if buffer.successfulAcks >= buffer.growthThreshold() {
 				buffer.successfulAcks = 0
+				// Each growth adds the bytes acked since the last one, so growth is additive.
 				delta := uint32(float64(buffer.accumulator) * buffer.x.Options.TxPortalIncreaseScale)
+				buffer.accumulator = 0
 				buffer.windowsSize += delta
 				if buffer.windowsSize > buffer.x.Options.TxPortalMaxSize {
 					buffer.windowsSize = buffer.x.Options.TxPortalMaxSize
@@ -465,6 +467,22 @@ func (buffer *LinkSendBuffer) receiveAcknowledgement(ack *Acknowledgement) {
 		}
 		buffer.retxThreshold = threshold
 	}
+}
+
+// growthThreshold returns how many successful acks grow the window: 1 at TxPortalMinSize, rising
+// linearly to TxPortalIncreaseThresh at TxPortalMaxSize. With no range between the two, or a
+// TxPortalIncreaseThresh of 1 or less, it's TxPortalIncreaseThresh.
+func (buffer *LinkSendBuffer) growthThreshold() uint32 {
+	options := buffer.x.Options
+	if options.TxPortalIncreaseThresh <= 1 || options.TxPortalMaxSize <= options.TxPortalMinSize {
+		return options.TxPortalIncreaseThresh
+	}
+	if buffer.windowsSize <= options.TxPortalMinSize {
+		return 1
+	}
+	aboveFloor := uint64(min(buffer.windowsSize, options.TxPortalMaxSize) - options.TxPortalMinSize)
+	windowRange := uint64(options.TxPortalMaxSize - options.TxPortalMinSize)
+	return 1 + uint32(uint64(options.TxPortalIncreaseThresh-1)*aboveFloor/windowRange)
 }
 
 // decayFloorAdapt takes RttVarFloorTimeDecayPerSec off the threshold floor's boost for each
