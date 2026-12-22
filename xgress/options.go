@@ -18,8 +18,10 @@ package xgress
 
 import (
 	"encoding/json"
-	"github.com/pkg/errors"
+	"math"
 	"time"
+
+	"github.com/pkg/errors"
 )
 
 // Options contains common Xgress configuration options
@@ -44,7 +46,34 @@ type Options struct {
 	RetxScale    float64
 	RetxAddMs    uint32
 	RetxMaxMs    uint32
+	// RetxMaxScale caps how far duplicate acks raise the RetxScale multiplier, which sets the
+	// retransmit threshold when RttVarScale is 0. 0 leaves it uncapped; otherwise it must be at
+	// least RetxScale.
+	RetxMaxScale float64
 	MaxRttScale  uint16
+
+	// RttVarScale is K in the retransmit threshold SRTT + max(K*RTTVAR, floor*SRTT) + RetxAddMs,
+	// where SRTT and RTTVAR are the smoothed RTT and RTT deviation (RFC 6298) and floor is
+	// RttVarFloorFraction plus its boost. 0 sets the threshold to SRTT*RetxScale + RetxAddMs
+	// instead.
+	RttVarScale uint16
+
+	// RttVarFloorFraction is the threshold margin's minimum as a fraction of SRTT, which keeps
+	// the threshold above SRTT on a link whose RTT barely varies. 0 disables it.
+	RttVarFloorFraction float64
+
+	// RttVarFloorBoostStep is added to the floor each time duplicate acks reach
+	// TxPortalDupAckThresh, up to RttVarFloorBoostMax.
+	RttVarFloorBoostStep float64
+
+	// RttVarFloorBoostMax caps the boost RttVarFloorBoostStep adds to the floor.
+	RttVarFloorBoostMax float64
+
+	// RttVarFloorAckDecay is taken off the floor's boost each time acks grow the send window.
+	RttVarFloorAckDecay float64
+
+	// RttVarFloorTimeDecayPerSec is taken off the floor's boost for each second that passes.
+	RttVarFloorTimeDecayPerSec float64
 
 	MaxCloseWait        time.Duration
 	GetCircuitTimeout   time.Duration
@@ -122,6 +151,29 @@ func LoadOptions(data OptionsData) (*Options, error) {
 			options.MaxRttScale = v
 		}
 
+		if err := data.loadUint16("rttVarScale", &options.RttVarScale); err != nil {
+			return nil, err
+		}
+		for _, f := range []struct {
+			key   string
+			field *float64
+		}{
+			{"retxMaxScale", &options.RetxMaxScale},
+			{"rttVarFloorFraction", &options.RttVarFloorFraction},
+			{"rttVarFloorBoostStep", &options.RttVarFloorBoostStep},
+			{"rttVarFloorBoostMax", &options.RttVarFloorBoostMax},
+			{"rttVarFloorAckDecay", &options.RttVarFloorAckDecay},
+			{"rttVarFloorTimeDecayPerSec", &options.RttVarFloorTimeDecayPerSec},
+		} {
+			if err := data.loadNonNegativeFloat(f.key, f.field); err != nil {
+				return nil, err
+			}
+		}
+		if options.RetxMaxScale != 0 && options.RetxMaxScale < options.RetxScale {
+			return nil, errors.Errorf("invalid 'retxMaxScale' value %v: must be 0 or at least 'retxScale' (%v)",
+				options.RetxMaxScale, options.RetxScale)
+		}
+
 		if value, found := data["maxCloseWaitMs"]; found {
 			options.MaxCloseWait = time.Duration(value.(int)) * time.Millisecond
 		}
@@ -154,31 +206,76 @@ func LoadOptions(data OptionsData) (*Options, error) {
 	return options, nil
 }
 
+// loadNonNegativeFloat sets *field from key when key is present. It accepts an integer and
+// returns an error for any other type or a negative value.
+func (data OptionsData) loadNonNegativeFloat(key string, field *float64) error {
+	value, found := data[key]
+	if !found {
+		return nil
+	}
+	var f float64
+	switch v := value.(type) {
+	case float64:
+		f = v
+	case int:
+		f = float64(v)
+	default:
+		return errors.Errorf("invalid '%s' value %v: must be a number", key, value)
+	}
+	if f < 0 {
+		return errors.Errorf("invalid '%s' value %v: must not be negative", key, value)
+	}
+	*field = f
+	return nil
+}
+
+// loadUint16 sets *field from key when key is present, and returns an error for a value that
+// isn't an integer from 0 to math.MaxUint16.
+func (data OptionsData) loadUint16(key string, field *uint16) error {
+	value, found := data[key]
+	if !found {
+		return nil
+	}
+	v, ok := value.(int)
+	if !ok || v < 0 || v > math.MaxUint16 {
+		return errors.Errorf("invalid '%s' value %v: must be an integer from 0 to %d", key, value, math.MaxUint16)
+	}
+	*field = uint16(v)
+	return nil
+}
+
 func DefaultOptions() *Options {
 	return &Options{
-		Mtu:                    0,
-		RandomDrops:            false,
-		Drop1InN:               100,
-		TxQueueSize:            1,
-		TxPortalStartSize:      4 * 1024 * 1024,
-		TxPortalMinSize:        16 * 1024,
-		TxPortalMaxSize:        4 * 1024 * 1024,
-		TxPortalIncreaseThresh: 28,
-		TxPortalIncreaseScale:  1.0,
-		TxPortalRetxThresh:     64,
-		TxPortalRetxScale:      0.75,
-		TxPortalDupAckThresh:   64,
-		TxPortalDupAckScale:    0.9,
-		RxBufferSize:           4 * 1024 * 1024,
-		RetxStartMs:            200,
-		RetxScale:              1.5,
-		RetxAddMs:              0,
-		RetxMaxMs:              10000,
-		MaxRttScale:            4,
-		MaxCloseWait:           30 * time.Second,
-		GetCircuitTimeout:      30 * time.Second,
-		CircuitStartTimeout:    3 * time.Minute,
-		ConnectTimeout:         0, // operating system default
+		Mtu:                        0,
+		RandomDrops:                false,
+		Drop1InN:                   100,
+		TxQueueSize:                1,
+		TxPortalStartSize:          4 * 1024 * 1024,
+		TxPortalMinSize:            16 * 1024,
+		TxPortalMaxSize:            4 * 1024 * 1024,
+		TxPortalIncreaseThresh:     28,
+		TxPortalIncreaseScale:      1.0,
+		TxPortalRetxThresh:         64,
+		TxPortalRetxScale:          0.75,
+		TxPortalDupAckThresh:       64,
+		TxPortalDupAckScale:        0.9,
+		RxBufferSize:               4 * 1024 * 1024,
+		RetxStartMs:                200,
+		RetxScale:                  1.5,
+		RetxAddMs:                  0,
+		RetxMaxMs:                  10000,
+		RetxMaxScale:               4.0,
+		MaxRttScale:                4,
+		RttVarScale:                4,
+		RttVarFloorFraction:        1.0,
+		RttVarFloorBoostStep:       0.1,
+		RttVarFloorBoostMax:        1.0,
+		RttVarFloorAckDecay:        0.01,
+		RttVarFloorTimeDecayPerSec: 0.01,
+		MaxCloseWait:               30 * time.Second,
+		GetCircuitTimeout:          30 * time.Second,
+		CircuitStartTimeout:        3 * time.Minute,
+		ConnectTimeout:             0, // operating system default
 	}
 }
 

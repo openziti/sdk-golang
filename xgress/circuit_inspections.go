@@ -78,6 +78,9 @@ type SendBufferDetail struct {
 	BlockedByLocalWindow  bool    `json:"blockedByLocalWindow"`
 	BlockedByRemoteWindow bool    `json:"blockedByRemoteWindow"`
 	RetxScale             float64 `json:"retxScale"`
+	LastRtt               uint16  `json:"lastRttMs"`
+	LastRttVar            uint16  `json:"lastRttVarMs"`
+	FloorAdapt            float64 `json:"floorAdapt"`
 	RetxThreshold         uint32  `json:"retxThreshold"`
 	TimeSinceLastRetx     string  `json:"timeSinceLastRetx"`
 	CloseWhenEmpty        bool    `json:"closeWhenEmpty"`

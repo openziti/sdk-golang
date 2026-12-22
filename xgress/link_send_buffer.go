@@ -65,6 +65,9 @@ type LinkSendBuffer struct {
 	retxScale             float64
 	retxThreshold         uint32
 	lastRtt               uint16
+	lastRttVar            uint16
+	floorAdapt            float64
+	lastFloorDecayMs      int64
 	lastRetransmitTime    int64
 	closeWhenEmpty        atomic.Bool
 	inspectRequests       chan *sendBufferInspectEvent
@@ -131,6 +134,7 @@ func NewLinkSendBuffer(x *Xgress) *LinkSendBuffer {
 		windowsSize:       x.Options.TxPortalStartSize,
 		retxThreshold:     x.Options.RetxStartMs,
 		retxScale:         x.Options.RetxScale,
+		lastFloorDecayMs:  time.Now().UnixMilli(),
 		maxAckedSequence:  -1,
 		inspectRequests:   make(chan *sendBufferInspectEvent, 1),
 		runExited:         make(chan struct{}),
@@ -321,6 +325,7 @@ func (buffer *LinkSendBuffer) run() {
 				txPayload.payload.Sequence, len(txPayload.payload.Data), buffer.linkSendBufferSize)
 
 		case <-retransmitTicker.C:
+			buffer.decayFloorAdapt()
 			buffer.retransmit()
 			buffer.checkForClose()
 
@@ -401,6 +406,7 @@ func (buffer *LinkSendBuffer) receiveAcknowledgement(ack *Acknowledgement) {
 				if buffer.retxScale < buffer.x.Options.RetxScale {
 					buffer.retxScale = buffer.x.Options.RetxScale
 				}
+				buffer.floorAdapt = max(buffer.floorAdapt-buffer.x.Options.RttVarFloorAckDecay, 0)
 			}
 		} else { // duplicate ack
 			buffer.metrics().MarkDuplicateAck()
@@ -408,6 +414,10 @@ func (buffer *LinkSendBuffer) receiveAcknowledgement(ack *Acknowledgement) {
 			if buffer.duplicateAcks >= buffer.x.Options.TxPortalDupAckThresh {
 				buffer.duplicateAcks = 0
 				buffer.retxScale += 0.2
+				if buffer.x.Options.RetxMaxScale > 0 {
+					buffer.retxScale = min(buffer.retxScale, buffer.x.Options.RetxMaxScale)
+				}
+				buffer.floorAdapt = min(buffer.floorAdapt+buffer.x.Options.RttVarFloorBoostStep, buffer.x.Options.RttVarFloorBoostMax)
 			}
 		}
 	}
@@ -425,14 +435,47 @@ func (buffer *LinkSendBuffer) receiveAcknowledgement(ack *Acknowledgement) {
 			}
 		}
 
-		if buffer.lastRtt > 0 {
-			rtt = (rtt + buffer.lastRtt) >> 1
+		if buffer.lastRtt == 0 {
+			buffer.lastRtt = rtt
+			buffer.lastRttVar = rtt / 2
+		} else {
+			deviation := uint32(rtt) - uint32(buffer.lastRtt)
+			if rtt < buffer.lastRtt {
+				deviation = uint32(buffer.lastRtt) - uint32(rtt)
+			}
+			// RFC 6298 smoothing: RTTVAR moves 1/4 of the way to each deviation, SRTT 1/8 of the
+			// way to each sample.
+			buffer.lastRttVar = uint16((3*uint32(buffer.lastRttVar) + deviation) / 4)
+			buffer.lastRtt = uint16((7*uint32(buffer.lastRtt) + uint32(rtt)) / 8)
 		}
-		buffer.lastRtt = rtt
-		buffer.retxThreshold = uint32(float64(rtt)*buffer.retxScale) + buffer.x.Options.RetxAddMs
-		if buffer.x.Options.RetxMaxMs > 0 && buffer.retxThreshold > buffer.x.Options.RetxMaxMs {
-			buffer.retxThreshold = buffer.x.Options.RetxMaxMs
+
+		var threshold uint32
+		if buffer.x.Options.RttVarScale > 0 {
+			margin := uint32(buffer.lastRttVar) * uint32(buffer.x.Options.RttVarScale)
+			if floor := buffer.x.Options.RttVarFloorFraction + buffer.floorAdapt; floor > 0 {
+				margin = max(margin, uint32(float64(buffer.lastRtt)*floor))
+			}
+			threshold = uint32(buffer.lastRtt) + margin
+		} else {
+			threshold = uint32(float64(buffer.lastRtt) * buffer.retxScale)
 		}
+		threshold += buffer.x.Options.RetxAddMs
+		if buffer.x.Options.RetxMaxMs > 0 && threshold > buffer.x.Options.RetxMaxMs {
+			threshold = buffer.x.Options.RetxMaxMs
+		}
+		buffer.retxThreshold = threshold
+	}
+}
+
+// decayFloorAdapt takes RttVarFloorTimeDecayPerSec off the threshold floor's boost for each
+// second since it last ran.
+func (buffer *LinkSendBuffer) decayFloorAdapt() {
+	now := time.Now().UnixMilli()
+	elapsed := now - buffer.lastFloorDecayMs
+	buffer.lastFloorDecayMs = now
+	if elapsed > 0 && buffer.floorAdapt > 0 {
+		decay := buffer.x.Options.RttVarFloorTimeDecayPerSec * float64(elapsed) / 1000
+		buffer.floorAdapt = max(buffer.floorAdapt-decay, 0)
 	}
 }
 
@@ -606,6 +649,9 @@ func (buffer *LinkSendBuffer) inspect() *SendBufferDetail {
 		BlockedByLocalWindow:  buffer.blockedByLocalWindow,
 		BlockedByRemoteWindow: buffer.blockedByRemoteWindow,
 		RetxScale:             buffer.retxScale,
+		LastRtt:               buffer.lastRtt,
+		LastRttVar:            buffer.lastRttVar,
+		FloorAdapt:            buffer.floorAdapt,
 		RetxThreshold:         buffer.retxThreshold,
 		TimeSinceLastRetx:     timeSinceLastRetransmit.String(),
 		CloseWhenEmpty:        buffer.closeWhenEmpty.Load(),
