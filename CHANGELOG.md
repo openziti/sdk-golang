@@ -1,3 +1,16 @@
+# Release notes 1.8.6
+
+## What's New
+
+* Edge header ids for underlay addresses (`TerminatorLocalAddressHeader` .. `InitiatorRemoteAddressHeader`,
+  1110-1113). A tunneler sends the addresses of the connection it relays, and a router that supports
+  them reports them in circuit events. Backport of [#1134](https://github.com/openziti/sdk-golang/pull/1134).
+
+## Issues Fixed and Dependency Updates
+
+* github.com/openziti/sdk-golang: [v1.8.5 -> v1.8.6](https://github.com/openziti/sdk-golang/compare/v1.8.5...v1.8.6)
+
+
 # Release notes 1.8.5
 
 ## What's New
