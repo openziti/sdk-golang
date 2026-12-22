@@ -148,6 +148,14 @@ type flowCircuit struct {
 }
 
 func newFlowCircuit(linkDelay time.Duration, options *Options) *flowCircuit {
+	fc := newUnstartedFlowCircuit(linkDelay, options)
+	fc.start()
+	return fc
+}
+
+// newUnstartedFlowCircuit wires a flowCircuit without starting it, so a test can set xgress
+// state first. The caller calls start.
+func newUnstartedFlowCircuit(linkDelay time.Duration, options *Options) *flowCircuit {
 	fc := &flowCircuit{
 		closeNotify: make(chan struct{}),
 		stats:       &flowStats{},
@@ -169,10 +177,12 @@ func newFlowCircuit(linkDelay time.Duration, options *Options) *flowCircuit {
 	fc.dstLink = newFlowLink(fc.src, linkDelay, fc.stats, fc.closeNotify)
 	fc.src.dataPlane = newFlowLink(fc.dst, linkDelay, fc.stats, fc.closeNotify)
 	fc.dst.dataPlane = fc.dstLink
+	return fc
+}
 
+func (fc *flowCircuit) start() {
 	fc.src.Start()
 	fc.dst.Start()
-	return fc
 }
 
 func (fc *flowCircuit) cleanup() {

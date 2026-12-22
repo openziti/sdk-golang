@@ -374,7 +374,10 @@ func (buffer *LinkSendBuffer) receiveAcknowledgement(ack *Acknowledgement) {
 	log := pfxlog.ContextLogger(buffer.x.Label()).WithFields(ack.GetLoggerFields())
 
 	for _, sequence := range ack.Sequence {
-		buffer.maxAckedSequence = max(buffer.maxAckedSequence, sequence)
+		// Sequences wrap, so they're ordered by their int32 difference, never by value.
+		if sequence-buffer.maxAckedSequence > 0 {
+			buffer.maxAckedSequence = sequence
+		}
 		if txPayload, found := buffer.buffer[sequence]; found {
 			txPayload.markAcked()
 
@@ -454,6 +457,7 @@ func (buffer *LinkSendBuffer) retransmit() {
 			}
 		}
 
+		// The int32 difference keeps the order right across the sequence wrap.
 		slices.SortFunc(rtxList, func(a, b *txPayload) int {
 			return int(a.payload.Sequence - b.payload.Sequence)
 		})
@@ -489,7 +493,7 @@ func (buffer *LinkSendBuffer) retransmit() {
 // buffer limit drops any payload newer than every one it has accepted, and accepts the rest.
 func (buffer *LinkSendBuffer) droppable(p *txPayload) bool {
 	return buffer.linkRecvBufferSize > buffer.x.Options.TxPortalMaxSize &&
-		p.payload.Sequence > buffer.maxAckedSequence
+		p.payload.Sequence-buffer.maxAckedSequence > 0
 }
 
 // droppableResendThreshold returns how many milliseconds a droppable p waits before its next

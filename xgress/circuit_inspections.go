@@ -87,8 +87,8 @@ type SendBufferDetail struct {
 type RecvBufferDetail struct {
 	Size           uint32 `json:"size"`
 	PayloadCount   uint32 `json:"payloadCount"`
-	Sequence       int32  `json:"sequence"`
-	MaxSequence    int32  `json:"maxSequence"`
+	Sequence       int64  `json:"sequence"`
+	MaxSequence    int64  `json:"maxSequence"`
 	NextPayload    string `json:"nextPayload"`
 	AcquiredSafely bool   `json:"acquiredSafely"`
 }
