@@ -78,6 +78,9 @@ type SendBufferDetail struct {
 	BlockedByLocalWindow  bool    `json:"blockedByLocalWindow"`
 	BlockedByRemoteWindow bool    `json:"blockedByRemoteWindow"`
 	RetxScale             float64 `json:"retxScale"`
+	LastRtt               uint16  `json:"lastRttMs"`
+	LastRttVar            uint16  `json:"lastRttVarMs"`
+	FloorAdapt            float64 `json:"floorAdapt"`
 	RetxThreshold         uint32  `json:"retxThreshold"`
 	TimeSinceLastRetx     string  `json:"timeSinceLastRetx"`
 	CloseWhenEmpty        bool    `json:"closeWhenEmpty"`
@@ -87,8 +90,8 @@ type SendBufferDetail struct {
 type RecvBufferDetail struct {
 	Size           uint32 `json:"size"`
 	PayloadCount   uint32 `json:"payloadCount"`
-	Sequence       int32  `json:"sequence"`
-	MaxSequence    int32  `json:"maxSequence"`
+	Sequence       int64  `json:"sequence"`
+	MaxSequence    int64  `json:"maxSequence"`
 	NextPayload    string `json:"nextPayload"`
 	AcquiredSafely bool   `json:"acquiredSafely"`
 }
