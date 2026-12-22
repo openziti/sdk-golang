@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/michaelquigley/pfxlog"
-	"github.com/openziti/edge-api/rest_util"
+	"github.com/openziti/foundation/v2/tlz"
 )
 
 // Components provides the foundational HTTP client infrastructure for OpenAPI clients,
@@ -116,13 +116,12 @@ type TlsAwareHttpTransport struct {
 	*http.Transport
 }
 
-// NewTlsAwareHttpTransport creates a TlsAwareHttpTransport with default HTTP/2 and TLS settings.
+// NewTlsAwareHttpTransport creates a TlsAwareHttpTransport with default HTTP/2 settings. Its TLS version
+// range, curve preferences, and cipher suites are the process-wide tlz values.
 func NewTlsAwareHttpTransport(cfg *ComponentsConfig) *TlsAwareHttpTransport {
-	tlsClientConfig, _ := rest_util.NewTlsConfig()
-
 	authAwareTransport := &TlsAwareHttpTransport{
 		&http.Transport{
-			TLSClientConfig:       tlsClientConfig,
+			TLSClientConfig:       tlz.NewTlsConfig(),
 			ForceAttemptHTTP2:     true,
 			MaxIdleConns:          10,
 			IdleConnTimeout:       10 * time.Second,
