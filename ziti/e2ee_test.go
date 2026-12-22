@@ -1,0 +1,161 @@
+/*
+	Copyright NetFoundry Inc.
+
+	Licensed under the Apache License, Version 2.0 (the "License");
+	you may not use this file except in compliance with the License.
+	You may obtain a copy of the License at
+
+	https://www.apache.org/licenses/LICENSE-2.0
+
+	Unless required by applicable law or agreed to in writing, software
+	distributed under the License is distributed on an "AS IS" BASIS,
+	WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+	See the License for the specific language governing permissions and
+	limitations under the License.
+*/
+
+package ziti
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/openziti/edge-api/rest_model"
+	"github.com/stretchr/testify/require"
+)
+
+func Test_newE2EESettings(t *testing.T) {
+	t.Run("reads the capability and both settings from version JSON", func(t *testing.T) {
+		version := &rest_model.Version{}
+		err := json.Unmarshal([]byte(`{
+			"capabilities": ["OIDC_AUTH", "E2EE"],
+			"trustDomains": ["network.example.com", "earlier.example.com"],
+			"networkSettings": {"e2ee.allowedModes": ["libsodium", "tls13"], "e2ee.allowLegacy": false}
+		}`), version)
+		require.NoError(t, err)
+
+		settings, err := newE2EESettings(version)
+
+		require.NoError(t, err)
+		require.True(t, settings.controllerCapable)
+		require.Equal(t, []string{"network.example.com", "earlier.example.com"}, settings.trustDomains)
+		require.Equal(t, []string{"libsodium", "tls13"}, settings.allowedModes, "the network's order must be kept")
+		require.False(t, settings.allowLegacy)
+	})
+
+	t.Run("a controller without the capability or the settings allows only Legacy E2EE", func(t *testing.T) {
+		version := &rest_model.Version{Capabilities: []string{"OIDC_AUTH"}}
+
+		settings, err := newE2EESettings(version)
+
+		require.NoError(t, err)
+		require.False(t, settings.controllerCapable)
+		require.Nil(t, settings.allowedModes)
+		require.True(t, settings.allowLegacy, "a controller that publishes no e2ee.allowLegacy accepts Legacy E2EE")
+	})
+
+	t.Run("a controller with the capability and no trust domains is not capable", func(t *testing.T) {
+		version := &rest_model.Version{Capabilities: []string{"E2EE"}}
+
+		settings, err := newE2EESettings(version)
+
+		require.NoError(t, err)
+		require.False(t, settings.controllerCapable)
+	})
+
+	t.Run("a controller with the capability and only an empty trust domain is not capable", func(t *testing.T) {
+		version := &rest_model.Version{Capabilities: []string{"E2EE"}, TrustDomains: []string{""}}
+
+		settings, err := newE2EESettings(version)
+
+		require.NoError(t, err)
+		require.False(t, settings.controllerCapable)
+		require.Empty(t, settings.trustDomains)
+	})
+
+	t.Run("a controller with trust domains and no capability is not capable", func(t *testing.T) {
+		version := &rest_model.Version{TrustDomains: []string{"network.example.com"}}
+
+		settings, err := newE2EESettings(version)
+
+		require.NoError(t, err)
+		require.False(t, settings.controllerCapable)
+	})
+
+	t.Run("rejects a missing version", func(t *testing.T) {
+		_, err := newE2EESettings(nil)
+
+		require.Error(t, err)
+	})
+
+	t.Run("rejects an allowLegacy that is not a boolean", func(t *testing.T) {
+		version := &rest_model.Version{NetworkSettings: map[string]any{"e2ee.allowLegacy": "false"}}
+
+		_, err := newE2EESettings(version)
+
+		require.ErrorContains(t, err, "e2ee.allowLegacy")
+	})
+
+	t.Run("rejects an allowedModes that is not a list", func(t *testing.T) {
+		version := &rest_model.Version{NetworkSettings: map[string]any{"e2ee.allowedModes": "tls13"}}
+
+		_, err := newE2EESettings(version)
+
+		require.ErrorContains(t, err, "e2ee.allowedModes")
+	})
+
+	t.Run("rejects an allowedModes entry that is not a string", func(t *testing.T) {
+		version := &rest_model.Version{NetworkSettings: map[string]any{"e2ee.allowedModes": []any{"tls13", 7}}}
+
+		_, err := newE2EESettings(version)
+
+		require.ErrorContains(t, err, "e2ee.allowedModes")
+	})
+}
+
+func Test_checkUsableTlsCertificate(t *testing.T) {
+	t.Run("rejects a chain entry that is not a certificate", func(t *testing.T) {
+		cert := &tls.Certificate{Certificate: [][]byte{[]byte("not a certificate")}}
+
+		err := checkUsableTlsCertificate(cert, x509.NewCertPool(), []string{"network.example.com"}, "identity/id1", time.Now())
+
+		require.ErrorContains(t, err, "could not parse the certificate chain")
+	})
+
+	t.Run("rejects an empty chain", func(t *testing.T) {
+		cert := &tls.Certificate{}
+
+		err := checkUsableTlsCertificate(cert, x509.NewCertPool(), []string{"network.example.com"}, "identity/id1", time.Now())
+
+		require.Error(t, err)
+	})
+}
+
+func Test_e2eeSettings_supportedModes(t *testing.T) {
+	t.Run("returns the implemented modes the network allows", func(t *testing.T) {
+		settings := &e2eeSettings{controllerCapable: true, allowedModes: []string{"custom", "libsodium"}}
+
+		modes := settings.supportedModes([]string{"tls13", "libsodium"})
+
+		require.Equal(t, []string{"libsodium"}, modes)
+	})
+
+	t.Run("returns nothing when no implemented mode is allowed", func(t *testing.T) {
+		settings := &e2eeSettings{controllerCapable: true, allowedModes: []string{"custom"}}
+
+		modes := settings.supportedModes([]string{"tls13", "libsodium"})
+
+		require.Empty(t, modes)
+	})
+
+	t.Run("returns nothing when the controller lacks the E2EE capability", func(t *testing.T) {
+		settings := &e2eeSettings{allowedModes: []string{"tls13"}}
+
+		modes := settings.supportedModes([]string{"tls13"})
+
+		require.Empty(t, modes)
+	})
+}
