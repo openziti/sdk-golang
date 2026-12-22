@@ -17,10 +17,13 @@
 package ziti
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
 	"time"
 
@@ -34,6 +37,10 @@ import (
 const (
 	e2eeAllowedModesSetting = "e2ee.allowedModes"
 	e2eeAllowLegacySetting  = "e2ee.allowLegacy"
+
+	controllerKeySetPath      = "/oidc/keys"
+	controllerKeySetSizeLimit = 1024 * 1024
+	controllerKeySetTimeout   = 30 * time.Second
 )
 
 // e2eeSettings holds what a controller's version endpoint reports about E2EE.
@@ -166,6 +173,50 @@ func checkUsableTlsCertificate(cert *tls.Certificate, roots *x509.CertPool, trus
 	}
 
 	return e2ee.CheckUsableCertificate(chain, roots, trustDomains, endpoint, now)
+}
+
+// readControllerKeySet returns the JSON Web Key Set document of a controller in the transport
+// pool. It trusts the controller by the TLS configuration of the client.
+func (self *CtrlClient) readControllerKeySet() ([]byte, error) {
+	result, err := self.AuthEnabledApi.GetClientTransportPool().TryTransportForF(func(transport *apis.ApiClientTransport) (any, error) {
+		return readKeySetDocument(self.HttpClient, "https://"+transport.ApiUrl.Host+controllerKeySetPath)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return result.([]byte), nil
+}
+
+// readKeySetDocument returns the body of a GET of keySetUrl, up to controllerKeySetSizeLimit.
+func readKeySetDocument(client *http.Client, keySetUrl string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), controllerKeySetTimeout)
+	defer cancel()
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, keySetUrl, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the controller key set request returned status %d", response.StatusCode)
+	}
+
+	document, err := io.ReadAll(io.LimitReader(response.Body, controllerKeySetSizeLimit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(document) > controllerKeySetSizeLimit {
+		return nil, fmt.Errorf("the controller key set is larger than %d bytes", controllerKeySetSizeLimit)
+	}
+
+	return document, nil
 }
 
 // loadE2EESettings requests the controller's version and returns the E2EE settings it reports.
