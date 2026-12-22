@@ -23,7 +23,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"errors"
+	"io"
 	"math/big"
 	"net/url"
 	"testing"
@@ -146,6 +146,12 @@ func newE2EETestCircuit() (*e2eeTestCircuit, error) {
 // newCertificate returns a certificate signed by the circuit's certificate authority that
 // carries spiffeId and usage.
 func (self *e2eeTestCircuit) newCertificate(spiffeId string, usage x509.ExtKeyUsage) (*tls.Certificate, error) {
+	return self.newCertificateUntil(spiffeId, usage, time.Now().Add(time.Hour))
+}
+
+// newCertificateUntil returns a certificate signed by the circuit's certificate authority that
+// carries spiffeId and usage and is valid until notAfter.
+func (self *e2eeTestCircuit) newCertificateUntil(spiffeId string, usage x509.ExtKeyUsage, notAfter time.Time) (*tls.Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -159,8 +165,8 @@ func (self *e2eeTestCircuit) newCertificate(spiffeId string, usage x509.ExtKeyUs
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
 		Subject:      pkix.Name{CommonName: "leaf"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
+		NotBefore:    time.Now().Add(-2 * time.Hour),
+		NotAfter:     notAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{usage},
 		URIs:         []*url.URL{uri},
@@ -181,6 +187,14 @@ func (self *e2eeTestCircuit) newCertificate(spiffeId string, usage x509.ExtKeyUs
 
 // newCircuits returns the checked libsodium circuit of the dialer and of the host.
 func (self *e2eeTestCircuit) newCircuits() (*e2ee.Circuit, *e2ee.Circuit, error) {
+	return self.newCircuitsOf(e2ee.ModeLibsodium)
+}
+
+// newCircuitsOf returns the checked circuit of the dialer and of the host in mode.
+func (self *e2eeTestCircuit) newCircuitsOf(mode string) (*e2ee.Circuit, *e2ee.Circuit, error) {
+	self.dialer.SupportedModes = []string{mode}
+	self.negotiation.SupportedModes = []string{mode}
+
 	dialerOffer, err := self.dialer.NewOffer(e2ee.RoleDialer, true)
 	if err != nil {
 		return nil, nil, err
@@ -192,7 +206,7 @@ func (self *e2eeTestCircuit) newCircuits() (*e2ee.Circuit, *e2ee.Circuit, error)
 
 	self.dialNonce = dialerOffer.DialNonce()
 	msg := newXgressDialMsg(1)
-	if err = self.addCircuitHeaders(msg, e2ee.ModeLibsodium); err != nil {
+	if err = self.addCircuitHeaders(msg, mode); err != nil {
 		return nil, nil, err
 	}
 
@@ -242,6 +256,15 @@ func (self *e2eeTestLink) setReadDeadline(deadline time.Time) error {
 	return nil
 }
 
+func (self *e2eeTestLink) setWriteDeadline(time.Time) error {
+	return nil
+}
+
+// closeWrite ends the chunks the other end of the circuit reads.
+func (self *e2eeTestLink) closeWrite() {
+	close(self.tx)
+}
+
 func (self *e2eeTestLink) source() ([]byte, uint32, error) {
 	wait := time.Minute
 	if !self.deadline.IsZero() {
@@ -249,10 +272,13 @@ func (self *e2eeTestLink) source() ([]byte, uint32, error) {
 	}
 
 	select {
-	case data := <-self.rx:
+	case data, ok := <-self.rx:
+		if !ok {
+			return nil, 0, io.EOF
+		}
 		return data, 0, nil
 	case <-time.After(wait):
-		return nil, 0, errors.New("read timed out")
+		return nil, 0, ReadTimout{}
 	}
 }
 
@@ -443,11 +469,11 @@ func Test_checkE2EEReply(t *testing.T) {
 	t.Run("rejects an offered mode this SDK does not run", func(t *testing.T) {
 		circuit, err := newE2EETestCircuit()
 		require.NoError(t, err)
-		circuit.negotiation.SupportedModes = []string{"tls13"}
+		circuit.negotiation.SupportedModes = []string{"custom"}
 		offer, err := circuit.negotiation.NewOffer(e2ee.RoleHost, true)
 		require.NoError(t, err)
 		msg := newXgressDialMsg(67)
-		require.NoError(t, circuit.addCircuitHeaders(msg, "tls13"))
+		require.NoError(t, circuit.addCircuitHeaders(msg, "custom"))
 
 		_, err = checkE2EEReply(pfxlog.Logger().Entry, offer, msg, "circuit-1")
 

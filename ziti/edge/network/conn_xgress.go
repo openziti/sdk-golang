@@ -98,6 +98,7 @@ func (conn *edgeConnXgress) Write(data []byte) (int, error) {
 
 func (conn *edgeConnXgress) Close() error {
 	pfxlog.Logger().WithField("connId", strconv.Itoa(int(conn.Id()))).WithField("circuitId", conn.circuitId).Debug("closing edge conn xgress")
+	conn.closeTls13()
 	conn.close(true)
 	return nil
 }
@@ -356,11 +357,17 @@ func (conn *edgeConnXgress) establishClientCrypto(keypair *kx.KeyPair, peerKey [
 
 // establishE2EEClient runs the dialer's side of the E2EE mode of circuit on this conn.
 func (conn *edgeConnXgress) establishE2EEClient(circuit *e2ee.Circuit) error {
+	if circuit.Mode == e2ee.ModeTls13 {
+		return conn.establishTls13(circuit, conn.writeAdapter, conn.SetReadDeadline, conn.SetWriteDeadline)
+	}
 	return conn.establishLibsodiumClient(circuit, conn.writeAdapter, conn.SetReadDeadline)
 }
 
 // establishE2EEServer runs the host's side of the E2EE mode of circuit on this conn.
 func (conn *edgeConnXgress) establishE2EEServer(circuit *e2ee.Circuit) error {
+	if circuit.Mode == e2ee.ModeTls13 {
+		return conn.establishTls13(circuit, conn.writeAdapter, conn.SetReadDeadline, conn.SetWriteDeadline)
+	}
 	return conn.establishLibsodiumServer(circuit, conn.writeAdapter, conn.SetReadDeadline)
 }
 

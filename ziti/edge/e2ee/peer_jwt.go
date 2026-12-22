@@ -368,12 +368,8 @@ func VerifyPeerJwt(token string, check *PeerJwtCheck) (*PeerClaims, error) {
 		return nil, NewError(PeerTokenInvalid, err)
 	}
 
-	named, err := CertificateEndpoint(leaf, check.TrustDomains)
-	if err != nil {
-		return nil, NewError(PeerIdentityMismatch, err)
-	}
-	if named != check.Peer {
-		return nil, newErrorf(PeerIdentityMismatch, "the peer's certificate names %q, the Circuit JWT names %q", named, check.Peer)
+	if err = checkPeerIdentity(leaf, check.TrustDomains, check.Peer); err != nil {
+		return nil, err
 	}
 
 	spiffeId, err := CertificateSpiffeId(leaf)
@@ -424,6 +420,55 @@ func VerifyPeerJwt(token string, check *PeerJwtCheck) (*PeerClaims, error) {
 	return claims, nil
 }
 
+// verifyPeerChain verifies a peer's certificate chain, leaf first: the leaf carries the usage
+// for role, the side of the circuit the peer is on, and chains to roots at now. A failure is an
+// Error named PeerCertificateInvalid.
+func verifyPeerChain(chain []*x509.Certificate, roots *x509.CertPool, role Role, now time.Time) error {
+	if roots == nil {
+		return NewError(PeerCertificateInvalid, errors.New("no network root certificates to verify the peer with"))
+	}
+
+	leaf := chain[0]
+
+	usage := x509.ExtKeyUsageClientAuth
+	if role == RoleHost {
+		usage = x509.ExtKeyUsageServerAuth
+	}
+	if !slices.Contains(leaf.ExtKeyUsage, usage) {
+		return newErrorf(PeerCertificateInvalid, "the peer's certificate lacks the %s extended key usage", extKeyUsageName(usage))
+	}
+
+	intermediates := x509.NewCertPool()
+	for _, intermediate := range chain[1:] {
+		intermediates.AddCert(intermediate)
+	}
+
+	_, err := leaf.Verify(x509.VerifyOptions{
+		Roots:         roots,
+		Intermediates: intermediates,
+		CurrentTime:   now,
+		KeyUsages:     []x509.ExtKeyUsage{usage},
+	})
+	if err != nil {
+		return NewError(PeerCertificateInvalid, fmt.Errorf("the peer's certificate does not chain to the network: %w", err))
+	}
+
+	return nil
+}
+
+// checkPeerIdentity checks that leaf names peer, the endpoint the Circuit JWT names. A failure
+// is an Error named PeerIdentityMismatch.
+func checkPeerIdentity(leaf *x509.Certificate, trustDomains []string, peer string) error {
+	named, err := CertificateEndpoint(leaf, trustDomains)
+	if err != nil {
+		return NewError(PeerIdentityMismatch, err)
+	}
+	if named != peer {
+		return newErrorf(PeerIdentityMismatch, "the peer's certificate names %q, the Circuit JWT names %q", named, peer)
+	}
+	return nil
+}
+
 // verifyPeerJwtChain checks the typ header of a peer-signed JWT and verifies the certificate
 // chain in its x5c header: the chain limit, the chain to check.Roots, the usage for the peer's
 // role, and that the signing method fits the leaf key. It returns the leaf.
@@ -468,27 +513,8 @@ func verifyPeerJwtChain(token *jwt.Token, check *PeerJwtCheck) (*x509.Certificat
 
 	leaf := chain[0]
 
-	usage := x509.ExtKeyUsageClientAuth
-	if check.Role == RoleHost {
-		usage = x509.ExtKeyUsageServerAuth
-	}
-	if !slices.Contains(leaf.ExtKeyUsage, usage) {
-		return nil, newErrorf(PeerCertificateInvalid, "the peer's certificate lacks the %s extended key usage", extKeyUsageName(usage))
-	}
-
-	intermediates := x509.NewCertPool()
-	for _, intermediate := range chain[1:] {
-		intermediates.AddCert(intermediate)
-	}
-
-	_, err := leaf.Verify(x509.VerifyOptions{
-		Roots:         check.Roots,
-		Intermediates: intermediates,
-		CurrentTime:   check.Now,
-		KeyUsages:     []x509.ExtKeyUsage{usage},
-	})
-	if err != nil {
-		return nil, NewError(PeerCertificateInvalid, fmt.Errorf("the peer's certificate does not chain to the network: %w", err))
+	if err := verifyPeerChain(chain, check.Roots, check.Role, check.Now); err != nil {
+		return nil, err
 	}
 
 	method, _, err := peerJwtSigningMethod(leaf.PublicKey)

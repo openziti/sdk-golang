@@ -59,6 +59,29 @@ const (
 
 	// MeshTransportError means the circuit failed underneath the handshake.
 	MeshTransportError ErrorName = "mesh_transport_error"
+
+	// TlsVersionNotSupported means the peer will not do TLS 1.3.
+	TlsVersionNotSupported ErrorName = "tls_version_not_supported"
+
+	// TlsCipherNotSupported means the endpoints share no acceptable cipher suite.
+	TlsCipherNotSupported ErrorName = "tls_cipher_not_supported"
+
+	// TlsAlpnMismatch means the dialer's ALPN value does not carry the dialer and the dial nonce
+	// the Circuit JWT names.
+	TlsAlpnMismatch ErrorName = "tls_alpn_mismatch"
+
+	// TlsHandshakeTimeout means the TLS handshake did not finish within the handshake timeout.
+	TlsHandshakeTimeout ErrorName = "tls_handshake_timeout"
+
+	// TlsProtocolError means a fatal TLS protocol violation.
+	TlsProtocolError ErrorName = "tls_protocol_error"
+
+	// TlsRecordAuthenticationFailed means a TLS record failed its authentication.
+	TlsRecordAuthenticationFailed ErrorName = "tls_record_authentication_failed"
+
+	// TlsUncleanShutdown means the circuit ended inside a chunk, before the peer closed the TLS
+	// connection.
+	TlsUncleanShutdown ErrorName = "tls_unclean_shutdown"
 )
 
 // Error is an E2EE failure an endpoint raises itself. It is never sent to the peer.
