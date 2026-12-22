@@ -34,6 +34,7 @@ import (
 	"github.com/openziti/sdk-golang/v2/secretstream"
 	"github.com/openziti/sdk-golang/v2/secretstream/kx"
 	"github.com/openziti/sdk-golang/v2/ziti/edge"
+	"github.com/openziti/sdk-golang/v2/ziti/edge/e2ee"
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
 )
@@ -102,6 +103,7 @@ type edgeConnBase struct {
 	sender                secretstream.Encryptor
 	chunkReader           *edgeChunkReader
 	tls                   *tls13Stream
+	e2eeMode              string
 	appData               []byte
 	sync.Mutex
 	data atomic.Value
@@ -174,7 +176,13 @@ func (base *edgeConnBase) setAcceptCompleteHandler(h *newConnHandler) {
 // any extra fields on top. circuitId is already included and serves as the
 // primary identifier for xgress conns.
 func (base *edgeConnBase) baseState() map[string]any {
+	e2eeMode := base.e2eeMode
+	if e2eeMode == "" {
+		e2eeMode = e2ee.ModeLegacy
+	}
+
 	return map[string]any{
+		"e2eeMode":           e2eeMode,
 		"serviceName":        base.serviceName,
 		"closed":             base.flags.IsSet(flagClosed),
 		"encryptionRequired": base.crypto,

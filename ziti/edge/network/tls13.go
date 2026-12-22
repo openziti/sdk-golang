@@ -318,6 +318,7 @@ func (base *edgeConnBase) establishTls13(circuit *e2ee.Circuit, w io.Writer, set
 	}
 
 	base.crypto = true
+	base.e2eeMode = circuit.Mode
 	base.tls = newTls13Stream(conn)
 
 	base.logTls13Established(circuit, conn.ConnectionState(), start)

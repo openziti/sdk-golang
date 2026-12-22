@@ -118,6 +118,8 @@ func Test_Tls13(t *testing.T) {
 		require.True(t, pair.host.crypto)
 		require.NotNil(t, pair.dialer.tls)
 		require.NotNil(t, pair.host.tls)
+		require.Equal(t, e2ee.ModeTls13, pair.dialer.baseState()["e2eeMode"])
+		require.Equal(t, true, pair.host.baseState()["encrypted"])
 		_, err = pair.dialer.writeTo([]byte("to the host"), pair.dialerLink)
 		require.NoError(t, err)
 		_, err = pair.host.writeTo([]byte("to the dialer"), pair.hostLink)
