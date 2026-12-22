@@ -78,14 +78,18 @@ func (s *routerSenderImpl) IsClosed() bool {
 
 // edgeConnBase contains the shared fields and delegate-free methods for edge connections.
 // Both edgeConnLegacy and edgeConnXgress embed this type.
-// Bits of edgeConnBase.flags. The first two are shared by both conn types; the last two are
-// used only by edgeConnLegacy to close on whichever of "read side reached EOF" and "StateClosed
-// received" comes second.
+// Bits of edgeConnBase.flags. flagFinRead and flagStateClosedReceived are used only by
+// edgeConnLegacy, to close on whichever of "read side reached EOF" and "StateClosed received"
+// comes second; the rest are shared by both conn types.
 const (
 	flagClosed = iota
 	flagSentFIN
 	flagFinRead
 	flagStateClosedReceived
+	// flagClosedByApp is set by the application's Close, before the close wakes a waiting read, so
+	// the read sees it. An xgress conn's reads then return io.EOF at once, where after any other
+	// close they return what is held first.
+	flagClosedByApp
 )
 
 type edgeConnBase struct {
@@ -332,11 +336,20 @@ func (base *edgeConnBase) writeTo(data []byte, w io.Writer) (int, error) {
 // the end-of-stream signal to readers and writers. Type-specific close logic
 // runs after a true return.
 func (base *edgeConnBase) beginClose() bool {
+	if !base.markClosed() {
+		return false
+	}
+	base.chunkReader.MarkFIN()
+	return true
+}
+
+// markClosed is beginClose without ending reads: it flips the closed flag, returning false if it was
+// already set, and ends writes.
+func (base *edgeConnBase) markClosed() bool {
 	if base.flags.GetAndSet(flagClosed).IsSet(flagClosed) {
 		return false
 	}
 	close(base.closeNotify)
-	base.chunkReader.MarkFIN()
 	base.flags.Set(flagSentFIN, true)
 	return true
 }

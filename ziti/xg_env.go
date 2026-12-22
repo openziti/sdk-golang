@@ -6,19 +6,20 @@ import (
 )
 
 type xgEnv struct {
-	payloadIngester *xgress.PayloadIngester
-	metrics         xgress.Metrics
+	metrics xgress.Metrics
 }
 
-func NewXgressEnv(closeNotify <-chan struct{}, registry metrics.Registry) xgress.Env {
+// NewXgressEnv returns the environment a context's SDK flow control connections share, which reports
+// their xgress metrics to registry. It has no payload ingester: the connections accept payloads on
+// the router channel's receive goroutine.
+func NewXgressEnv(registry metrics.Registry) xgress.Env {
 	return &xgEnv{
-		payloadIngester: xgress.NewPayloadIngesterWithConfig(5, closeNotify),
-		metrics:         xgress.NewMetrics(registry),
+		metrics: xgress.NewMetrics(registry),
 	}
 }
 
 func (x xgEnv) GetPayloadIngester() *xgress.PayloadIngester {
-	return x.payloadIngester
+	return nil
 }
 
 func (x xgEnv) GetMetrics() xgress.Metrics {

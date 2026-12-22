@@ -60,6 +60,10 @@
 * `network.NewRouterConn` takes a `network.RouterConnOptions`, which configures the connections it
   creates.
 
+* `ziti.NewXgressEnv` no longer takes a close-notify channel. The environment it returns has no
+  payload ingester, since SDK flow control connections take in their data on the router channel's
+  receive goroutine.
+
 * `network.NewMultiListener` takes the listener's initial cost and precedence, and
   `network.MultiListener` adds `GetCostAndPrecedence()`, which reports the values new binds carry.
   A listener's cost and precedence updates now apply to every later bind, not only the routers it
@@ -109,6 +113,15 @@
   then reported an unsynchronized snapshot. Such a buffer is no longer being mutated, so its
   state is now read directly.
 
+* A connection with SDK flow control no longer loses data when the router reports it closed. It
+  takes in the router's data as the router channel delivers it, in order with the router's other
+  messages, so the close can't end the stream ahead of data the router sent before it. When the
+  SDK has more than one default connection to the router, that holds for data sent over the same
+  default connection as the close. Once closed by the router, it reports closed at once but still
+  hands its reader that data before EOF; only the application's own close ends reads immediately.
+  It sends its acks from a goroutine of its own, so a router channel that has stopped taking acks
+  no longer holds up data for other connections on that router or on the context's other routers.
+
 * A connection without SDK flow control (the default for listens and V1 dials) queues up to
   4 MiB of received data its application hasn't read, set with
   `Options.RxBufferSizeWithoutSdkFlowControl`. Below that, a slow reader no longer holds up the
@@ -131,6 +144,7 @@
 ## Issues Fixed and Dependency Updates
 
 * github.com/openziti/sdk-golang/v2: [v1.8.0 -> v2.0.0](https://github.com/openziti/sdk-golang/compare/v1.8.0...v2.0.0)
+    * [Issue #1131](https://github.com/openziti/sdk-golang/issues/1131) - SDK flow control connection loses data the router delivered before reporting it closed
     * [Issue #1101](https://github.com/openziti/sdk-golang/issues/1101) - SDK doesn't renew API session certificates
     * [Issue #1074](https://github.com/openziti/sdk-golang/issues/1074) - Legacy conn with a slow reader blocks every connection on its router channel
     * [Issue #1052](https://github.com/openziti/sdk-golang/issues/1052) - Hosting listener blocks when a hosting connection closes with a full accept queue

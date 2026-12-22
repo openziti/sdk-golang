@@ -95,6 +95,23 @@ func (conn *edgeConnXgress) Write(data []byte) (int, error) {
 	return conn.writeTo(data, conn.writeAdapter)
 }
 
+// Read returns the conn's data. Once the application has closed the conn it returns io.EOF and no
+// data, as does a Read waiting when Close is called; after any other close it first returns what the
+// xgress still holds.
+func (conn *edgeConnXgress) Read(p []byte) (int, error) {
+	// A Read that reached the xgress's end of stream after Close would send the peer a write-failed,
+	// whatever the peer supports, so a closed conn skips the reader.
+	if conn.flags.IsSet(flagClosedByApp) {
+		return 0, io.EOF
+	}
+	n, err := conn.chunkReader.Read(p)
+	// Checked again so that a Read waiting when Close ran reports the close too.
+	if conn.flags.IsSet(flagClosedByApp) {
+		return 0, io.EOF
+	}
+	return n, err
+}
+
 func (conn *edgeConnXgress) Close() error {
 	pfxlog.Logger().WithField("connId", strconv.Itoa(int(conn.Id()))).WithField("circuitId", conn.circuitId).Debug("closing edge conn xgress")
 	conn.close(true)
@@ -105,9 +122,14 @@ func (conn *edgeConnXgress) Close() error {
 // peer is closed, so queued data drains before the circuit ends. If the circuit
 // has not started, it closes the xgress outright instead. Either way the mux
 // entry is removed by xgress tear-down, not here, so in-flight payloads stay
-// routable. close is idempotent and ignores its argument.
-func (conn *edgeConnXgress) close(_ bool) {
-	if !conn.beginClose() {
+// routable. byApp is true when the application closed the conn, which ends reads
+// at once; after any other close, as when the router ends the circuit, reads
+// return what the xgress still holds before EOF. close is idempotent.
+func (conn *edgeConnXgress) close(byApp bool) {
+	if byApp {
+		conn.flags.Set(flagClosedByApp, true)
+	}
+	if !conn.markClosed() {
 		return
 	}
 	log := pfxlog.Logger().WithField("connId", conn.Id()).WithField("marker", conn.marker).WithField("circuitId", conn.circuitId)
@@ -448,6 +470,7 @@ func (conn *edgeConnXgress) setupXgressFlowControl(msg *channel.Message, origina
 
 	xg := xgress.NewXgress(conn.circuitId, ctrlId, xgress.Address(addr), xgAdapter, originator, xgress.DefaultOptions(), nil)
 	xgAdapter.xg = xg
+	xgAdapter.acks = newAckSender(sender, xg)
 	xgAdapter.writeAdapter = xg.NewWriteAdapter()
 	readAdapter := xg.NewReadAdapter()
 	xg.AddCloseHandler(xgAdapter)

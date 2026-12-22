@@ -74,11 +74,10 @@ func (ch *acceptTestChannel) unboundedTypes() []int32 {
 }
 
 type acceptTestEnv struct {
-	ingester *xgress.PayloadIngester
-	metrics  xgress.Metrics
+	metrics xgress.Metrics
 }
 
-func (e *acceptTestEnv) GetPayloadIngester() *xgress.PayloadIngester { return e.ingester }
+func (e *acceptTestEnv) GetPayloadIngester() *xgress.PayloadIngester { return nil }
 func (e *acceptTestEnv) GetMetrics() xgress.Metrics                  { return e.metrics }
 
 // newAcceptTestHost builds a hosting conn wired to a mux and a test channel, so dials handed to
@@ -88,8 +87,7 @@ func newAcceptTestHost(t *testing.T, manualStart bool) (*edgeHostConn, *acceptTe
 	closeNotify := make(chan struct{})
 	t.Cleanup(func() { close(closeNotify) })
 	env := &acceptTestEnv{
-		ingester: xgress.NewPayloadIngester(closeNotify),
-		metrics:  xgress.NewMetrics(metrics.NewRegistry("test", nil)),
+		metrics: xgress.NewMetrics(metrics.NewRegistry("test", nil)),
 	}
 	testCh := &acceptTestChannel{closeNotify: closeNotify}
 	mux := edge.NewChannelConnMapMux[any](nil)
