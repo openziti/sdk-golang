@@ -30,38 +30,35 @@ const (
 	ContentType_Result  ContentType = 2
 	ContentType_Latency ContentType = 3
 	// use the same types as xgress uses on links
-	ContentType_XgPayloadType          ContentType = 1100
-	ContentType_XgAcknowledgementType  ContentType = 1101
-	ContentType_XgControlType          ContentType = 1102
-	ContentType_XgCloseType            ContentType = 1103
-	ContentType_ConnectType            ContentType = 60783
-	ContentType_StateConnectedType     ContentType = 60784
-	ContentType_StateClosedType        ContentType = 60785
-	ContentType_DataType               ContentType = 60786
-	ContentType_DialType               ContentType = 60787
-	ContentType_DialSuccessType        ContentType = 60788
-	ContentType_DialFailedType         ContentType = 60789
-	ContentType_BindType               ContentType = 60790
-	ContentType_UnbindType             ContentType = 60791
-	ContentType_StateSessionEndedType  ContentType = 60792
-	ContentType_ProbeType              ContentType = 60793
-	ContentType_UpdateBindType         ContentType = 60794
-	ContentType_HealthEventType        ContentType = 60795
-	ContentType_TraceRouteType         ContentType = 60796
-	ContentType_TraceRouteResponseType ContentType = 60797
-	ContentType_ConnInspectRequest     ContentType = 60798
-	ContentType_ConnInspectResponse    ContentType = 60799
-	ContentType_BindSuccess            ContentType = 60800
-	ContentType_UpdateTokenSuccessType ContentType = 60801
-	ContentType_UpdateTokenFailureType ContentType = 60802
-	ContentType_UpdateTokenType        ContentType = 60803
-	ContentType_InspectRequest         ContentType = 60804
-	ContentType_InspectResponse        ContentType = 60805
-	ContentType_ConnectV2Type          ContentType = 60806
-	ContentType_RouteCircuitType       ContentType = 60807
-	// E2eePeerToken carries one endpoint's peer-signed JWT for the libsodium E2EE mode. Each
-	// endpoint sends exactly one, before any Data message.
-	ContentType_E2eePeerToken                   ContentType = 60808
+	ContentType_XgPayloadType                   ContentType = 1100
+	ContentType_XgAcknowledgementType           ContentType = 1101
+	ContentType_XgControlType                   ContentType = 1102
+	ContentType_XgCloseType                     ContentType = 1103
+	ContentType_ConnectType                     ContentType = 60783
+	ContentType_StateConnectedType              ContentType = 60784
+	ContentType_StateClosedType                 ContentType = 60785
+	ContentType_DataType                        ContentType = 60786
+	ContentType_DialType                        ContentType = 60787
+	ContentType_DialSuccessType                 ContentType = 60788
+	ContentType_DialFailedType                  ContentType = 60789
+	ContentType_BindType                        ContentType = 60790
+	ContentType_UnbindType                      ContentType = 60791
+	ContentType_StateSessionEndedType           ContentType = 60792
+	ContentType_ProbeType                       ContentType = 60793
+	ContentType_UpdateBindType                  ContentType = 60794
+	ContentType_HealthEventType                 ContentType = 60795
+	ContentType_TraceRouteType                  ContentType = 60796
+	ContentType_TraceRouteResponseType          ContentType = 60797
+	ContentType_ConnInspectRequest              ContentType = 60798
+	ContentType_ConnInspectResponse             ContentType = 60799
+	ContentType_BindSuccess                     ContentType = 60800
+	ContentType_UpdateTokenSuccessType          ContentType = 60801
+	ContentType_UpdateTokenFailureType          ContentType = 60802
+	ContentType_UpdateTokenType                 ContentType = 60803
+	ContentType_InspectRequest                  ContentType = 60804
+	ContentType_InspectResponse                 ContentType = 60805
+	ContentType_ConnectV2Type                   ContentType = 60806
+	ContentType_RouteCircuitType                ContentType = 60807
 	ContentType_PostureResponseType             ContentType = 10800
 	ContentType_ServicePostureStateRequestType  ContentType = 108001
 	ContentType_ServicePostureStateResponseType ContentType = 108002
@@ -113,7 +110,6 @@ var (
 		60805:  "InspectResponse",
 		60806:  "ConnectV2Type",
 		60807:  "RouteCircuitType",
-		60808:  "E2eePeerToken",
 		10800:  "PostureResponseType",
 		108001: "ServicePostureStateRequestType",
 		108002: "ServicePostureStateResponseType",
@@ -157,7 +153,6 @@ var (
 		"InspectResponse":                   60805,
 		"ConnectV2Type":                     60806,
 		"RouteCircuitType":                  60807,
-		"E2eePeerToken":                     60808,
 		"PostureResponseType":               10800,
 		"ServicePostureStateRequestType":    108001,
 		"ServicePostureStateResponseType":   108002,
@@ -282,9 +277,6 @@ const (
 	// E2EEDialNonceHeader: string, 16 to 64 characters from A-Z a-z 0-9 - _, unique per dial. Sent
 	// by an SDK on Connect.
 	HeaderId_E2EEDialNonceHeader HeaderId = 3003
-	// E2EEFirstMessagesHeader: a marshalled E2EEFirstMessages. Sent by an SDK on Connect and
-	// consumed by the dial-side edge router, which does not relay it.
-	HeaderId_E2EEFirstMessagesHeader HeaderId = 3004
 )
 
 // Enum value maps for HeaderId.
@@ -347,7 +339,6 @@ var (
 		3001: "E2EEDeterminedModeHeader",
 		3002: "E2EECircuitJWTHeader",
 		3003: "E2EEDialNonceHeader",
-		3004: "E2EEFirstMessagesHeader",
 	}
 	HeaderId_value = map[string]int32{
 		"ZER0":                     0,
@@ -407,7 +398,6 @@ var (
 		"E2EEDeterminedModeHeader": 3001,
 		"E2EECircuitJWTHeader":     3002,
 		"E2EEDialNonceHeader":      3003,
-		"E2EEFirstMessagesHeader":  3004,
 	}
 )
 
@@ -470,9 +460,6 @@ const (
 	Error_E2eeInvalidDialNonce Error = 19
 	// E2eeHeaderTooLarge: a header in the E2EE range is over its size limit.
 	Error_E2eeHeaderTooLarge Error = 20
-	// E2eeChainTooLarge: the certificate chain of an E2eePeerToken is over 8 certificates or
-	// 32 KiB.
-	Error_E2eeChainTooLarge Error = 21
 )
 
 // Enum value maps for Error.
@@ -499,7 +486,6 @@ var (
 		18: "E2eeNoSupportedMode",
 		19: "E2eeInvalidDialNonce",
 		20: "E2eeHeaderTooLarge",
-		21: "E2eeChainTooLarge",
 	}
 	Error_value = map[string]int32{
 		"OK":                          0,
@@ -523,7 +509,6 @@ var (
 		"E2eeNoSupportedMode":         18,
 		"E2eeInvalidDialNonce":        19,
 		"E2eeHeaderTooLarge":          20,
-		"E2eeChainTooLarge":           21,
 	}
 )
 
@@ -780,8 +765,8 @@ const (
 	// BindSuccess indicates the router sends bind-success notifications. Also
 	// advertised to older SDKs via the deprecated SupportsBindSuccess header.
 	RouterCapability_BindSuccess RouterCapability_Kind = 6
-	// E2EE indicates the router relays the E2EE header range, enforces its size limits, checks
-	// the Circuit JWT, and sends the first messages of a dial.
+	// E2EE indicates the router relays the E2EE header range, enforces its size limits, and
+	// checks the Circuit JWT.
 	RouterCapability_E2EE RouterCapability_Kind = 7
 )
 
@@ -2592,53 +2577,6 @@ func (*XgControlHeader) Descriptor() ([]byte, []int) {
 	return file_edge_client_proto_rawDescGZIP(), []int{21}
 }
 
-// E2EEFirstMessages holds the first edge messages a dialer wants sent down a new circuit, keyed
-// by E2EE mode name. The dial-side edge router sends the entry for the picked mode, in order,
-// as the first payload of the circuit and discards the other entries.
-type E2EEFirstMessages struct {
-	state         protoimpl.MessageState                    `protogen:"open.v1"`
-	Modes         map[string]*E2EEFirstMessages_MessageList `protobuf:"bytes,1,rep,name=modes,proto3" json:"modes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *E2EEFirstMessages) Reset() {
-	*x = E2EEFirstMessages{}
-	mi := &file_edge_client_proto_msgTypes[22]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *E2EEFirstMessages) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*E2EEFirstMessages) ProtoMessage() {}
-
-func (x *E2EEFirstMessages) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[22]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use E2EEFirstMessages.ProtoReflect.Descriptor instead.
-func (*E2EEFirstMessages) Descriptor() ([]byte, []int) {
-	return file_edge_client_proto_rawDescGZIP(), []int{22}
-}
-
-func (x *E2EEFirstMessages) GetModes() map[string]*E2EEFirstMessages_MessageList {
-	if x != nil {
-		return x.Modes
-	}
-	return nil
-}
-
 type PostureQuery_Processes struct {
 	state         protoimpl.MessageState  `protogen:"open.v1"`
 	Semantic      string                  `protobuf:"bytes,1,opt,name=semantic,proto3" json:"semantic,omitempty"`
@@ -2649,7 +2587,7 @@ type PostureQuery_Processes struct {
 
 func (x *PostureQuery_Processes) Reset() {
 	*x = PostureQuery_Processes{}
-	mi := &file_edge_client_proto_msgTypes[26]
+	mi := &file_edge_client_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2661,7 +2599,7 @@ func (x *PostureQuery_Processes) String() string {
 func (*PostureQuery_Processes) ProtoMessage() {}
 
 func (x *PostureQuery_Processes) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[26]
+	mi := &file_edge_client_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2701,7 +2639,7 @@ type PostureQuery_Process struct {
 
 func (x *PostureQuery_Process) Reset() {
 	*x = PostureQuery_Process{}
-	mi := &file_edge_client_proto_msgTypes[27]
+	mi := &file_edge_client_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2713,7 +2651,7 @@ func (x *PostureQuery_Process) String() string {
 func (*PostureQuery_Process) ProtoMessage() {}
 
 func (x *PostureQuery_Process) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[27]
+	mi := &file_edge_client_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2753,7 +2691,7 @@ type PostureResponse_TotpToken struct {
 
 func (x *PostureResponse_TotpToken) Reset() {
 	*x = PostureResponse_TotpToken{}
-	mi := &file_edge_client_proto_msgTypes[28]
+	mi := &file_edge_client_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2765,7 +2703,7 @@ func (x *PostureResponse_TotpToken) String() string {
 func (*PostureResponse_TotpToken) ProtoMessage() {}
 
 func (x *PostureResponse_TotpToken) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[28]
+	mi := &file_edge_client_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2804,7 +2742,7 @@ type PostureResponse_Macs struct {
 
 func (x *PostureResponse_Macs) Reset() {
 	*x = PostureResponse_Macs{}
-	mi := &file_edge_client_proto_msgTypes[29]
+	mi := &file_edge_client_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2816,7 +2754,7 @@ func (x *PostureResponse_Macs) String() string {
 func (*PostureResponse_Macs) ProtoMessage() {}
 
 func (x *PostureResponse_Macs) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[29]
+	mi := &file_edge_client_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2850,7 +2788,7 @@ type PostureResponse_OperatingSystem struct {
 
 func (x *PostureResponse_OperatingSystem) Reset() {
 	*x = PostureResponse_OperatingSystem{}
-	mi := &file_edge_client_proto_msgTypes[30]
+	mi := &file_edge_client_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2862,7 +2800,7 @@ func (x *PostureResponse_OperatingSystem) String() string {
 func (*PostureResponse_OperatingSystem) ProtoMessage() {}
 
 func (x *PostureResponse_OperatingSystem) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[30]
+	mi := &file_edge_client_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2908,7 +2846,7 @@ type PostureResponse_Domain struct {
 
 func (x *PostureResponse_Domain) Reset() {
 	*x = PostureResponse_Domain{}
-	mi := &file_edge_client_proto_msgTypes[31]
+	mi := &file_edge_client_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2920,7 +2858,7 @@ func (x *PostureResponse_Domain) String() string {
 func (*PostureResponse_Domain) ProtoMessage() {}
 
 func (x *PostureResponse_Domain) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[31]
+	mi := &file_edge_client_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2955,7 +2893,7 @@ type PostureResponse_Process struct {
 
 func (x *PostureResponse_Process) Reset() {
 	*x = PostureResponse_Process{}
-	mi := &file_edge_client_proto_msgTypes[32]
+	mi := &file_edge_client_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2967,7 +2905,7 @@ func (x *PostureResponse_Process) String() string {
 func (*PostureResponse_Process) ProtoMessage() {}
 
 func (x *PostureResponse_Process) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[32]
+	mi := &file_edge_client_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3020,7 +2958,7 @@ type PostureResponse_ProcessList struct {
 
 func (x *PostureResponse_ProcessList) Reset() {
 	*x = PostureResponse_ProcessList{}
-	mi := &file_edge_client_proto_msgTypes[33]
+	mi := &file_edge_client_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3032,7 +2970,7 @@ func (x *PostureResponse_ProcessList) String() string {
 func (*PostureResponse_ProcessList) ProtoMessage() {}
 
 func (x *PostureResponse_ProcessList) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[33]
+	mi := &file_edge_client_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3064,7 +3002,7 @@ type PostureResponse_Woken struct {
 
 func (x *PostureResponse_Woken) Reset() {
 	*x = PostureResponse_Woken{}
-	mi := &file_edge_client_proto_msgTypes[34]
+	mi := &file_edge_client_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3076,7 +3014,7 @@ func (x *PostureResponse_Woken) String() string {
 func (*PostureResponse_Woken) ProtoMessage() {}
 
 func (x *PostureResponse_Woken) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[34]
+	mi := &file_edge_client_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3108,7 +3046,7 @@ type PostureResponse_Unlocked struct {
 
 func (x *PostureResponse_Unlocked) Reset() {
 	*x = PostureResponse_Unlocked{}
-	mi := &file_edge_client_proto_msgTypes[35]
+	mi := &file_edge_client_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3120,7 +3058,7 @@ func (x *PostureResponse_Unlocked) String() string {
 func (*PostureResponse_Unlocked) ProtoMessage() {}
 
 func (x *PostureResponse_Unlocked) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[35]
+	mi := &file_edge_client_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3157,7 +3095,7 @@ type PostureResponse_SdkInfo struct {
 
 func (x *PostureResponse_SdkInfo) Reset() {
 	*x = PostureResponse_SdkInfo{}
-	mi := &file_edge_client_proto_msgTypes[36]
+	mi := &file_edge_client_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3169,7 +3107,7 @@ func (x *PostureResponse_SdkInfo) String() string {
 func (*PostureResponse_SdkInfo) ProtoMessage() {}
 
 func (x *PostureResponse_SdkInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[36]
+	mi := &file_edge_client_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3237,7 +3175,7 @@ type PostureCheckDef_Process struct {
 
 func (x *PostureCheckDef_Process) Reset() {
 	*x = PostureCheckDef_Process{}
-	mi := &file_edge_client_proto_msgTypes[37]
+	mi := &file_edge_client_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3249,7 +3187,7 @@ func (x *PostureCheckDef_Process) String() string {
 func (*PostureCheckDef_Process) ProtoMessage() {}
 
 func (x *PostureCheckDef_Process) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[37]
+	mi := &file_edge_client_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3293,7 +3231,7 @@ type PostureStateChange_CheckState struct {
 
 func (x *PostureStateChange_CheckState) Reset() {
 	*x = PostureStateChange_CheckState{}
-	mi := &file_edge_client_proto_msgTypes[38]
+	mi := &file_edge_client_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3305,7 +3243,7 @@ func (x *PostureStateChange_CheckState) String() string {
 func (*PostureStateChange_CheckState) ProtoMessage() {}
 
 func (x *PostureStateChange_CheckState) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[38]
+	mi := &file_edge_client_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3360,7 +3298,7 @@ type PostureStateChange_PolicyState struct {
 
 func (x *PostureStateChange_PolicyState) Reset() {
 	*x = PostureStateChange_PolicyState{}
-	mi := &file_edge_client_proto_msgTypes[39]
+	mi := &file_edge_client_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3372,7 +3310,7 @@ func (x *PostureStateChange_PolicyState) String() string {
 func (*PostureStateChange_PolicyState) ProtoMessage() {}
 
 func (x *PostureStateChange_PolicyState) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[39]
+	mi := &file_edge_client_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3400,111 +3338,6 @@ func (x *PostureStateChange_PolicyState) GetIsPassing() bool {
 		return x.IsPassing
 	}
 	return false
-}
-
-type E2EEFirstMessages_MessageList struct {
-	state         protoimpl.MessageState       `protogen:"open.v1"`
-	Messages      []*E2EEFirstMessages_Message `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *E2EEFirstMessages_MessageList) Reset() {
-	*x = E2EEFirstMessages_MessageList{}
-	mi := &file_edge_client_proto_msgTypes[41]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *E2EEFirstMessages_MessageList) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*E2EEFirstMessages_MessageList) ProtoMessage() {}
-
-func (x *E2EEFirstMessages_MessageList) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[41]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use E2EEFirstMessages_MessageList.ProtoReflect.Descriptor instead.
-func (*E2EEFirstMessages_MessageList) Descriptor() ([]byte, []int) {
-	return file_edge_client_proto_rawDescGZIP(), []int{22, 1}
-}
-
-func (x *E2EEFirstMessages_MessageList) GetMessages() []*E2EEFirstMessages_Message {
-	if x != nil {
-		return x.Messages
-	}
-	return nil
-}
-
-// Message is one whole edge message.
-type E2EEFirstMessages_Message struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ContentType   int32                  `protobuf:"varint,1,opt,name=contentType,proto3" json:"contentType,omitempty"`
-	Headers       map[int32][]byte       `protobuf:"bytes,2,rep,name=headers,proto3" json:"headers,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Body          []byte                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *E2EEFirstMessages_Message) Reset() {
-	*x = E2EEFirstMessages_Message{}
-	mi := &file_edge_client_proto_msgTypes[42]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *E2EEFirstMessages_Message) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*E2EEFirstMessages_Message) ProtoMessage() {}
-
-func (x *E2EEFirstMessages_Message) ProtoReflect() protoreflect.Message {
-	mi := &file_edge_client_proto_msgTypes[42]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use E2EEFirstMessages_Message.ProtoReflect.Descriptor instead.
-func (*E2EEFirstMessages_Message) Descriptor() ([]byte, []int) {
-	return file_edge_client_proto_rawDescGZIP(), []int{22, 2}
-}
-
-func (x *E2EEFirstMessages_Message) GetContentType() int32 {
-	if x != nil {
-		return x.ContentType
-	}
-	return 0
-}
-
-func (x *E2EEFirstMessages_Message) GetHeaders() map[int32][]byte {
-	if x != nil {
-		return x.Headers
-	}
-	return nil
-}
-
-func (x *E2EEFirstMessages_Message) GetBody() []byte {
-	if x != nil {
-		return x.Body
-	}
-	return nil
 }
 
 var File_edge_client_proto protoreflect.FileDescriptor
@@ -3704,22 +3537,7 @@ const file_edge_client_proto_rawDesc = "" +
 	"\x05HopId\x10\x16\x12\r\n" +
 	"\tTimestamp\x10\x17\x12\v\n" +
 	"\aUserVal\x10\x18\x12\t\n" +
-	"\x05Error\x10\x19\"\xfa\x03\n" +
-	"\x11E2EEFirstMessages\x12G\n" +
-	"\x05modes\x18\x01 \x03(\v21.ziti.edge_client.pb.E2EEFirstMessages.ModesEntryR\x05modes\x1al\n" +
-	"\n" +
-	"ModesEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12H\n" +
-	"\x05value\x18\x02 \x01(\v22.ziti.edge_client.pb.E2EEFirstMessages.MessageListR\x05value:\x028\x01\x1aY\n" +
-	"\vMessageList\x12J\n" +
-	"\bmessages\x18\x01 \x03(\v2..ziti.edge_client.pb.E2EEFirstMessages.MessageR\bmessages\x1a\xd2\x01\n" +
-	"\aMessage\x12 \n" +
-	"\vcontentType\x18\x01 \x01(\x05R\vcontentType\x12U\n" +
-	"\aheaders\x18\x02 \x03(\v2;.ziti.edge_client.pb.E2EEFirstMessages.Message.HeadersEntryR\aheaders\x12\x12\n" +
-	"\x04body\x18\x03 \x01(\fR\x04body\x1a:\n" +
-	"\fHeadersEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\x05R\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01*\xe5\a\n" +
+	"\x05Error\x10\x19*\xd0\a\n" +
 	"\vContentType\x12\t\n" +
 	"\x05Hello\x10\x00\x12\b\n" +
 	"\x04Ping\x10\x01\x12\n" +
@@ -3755,8 +3573,7 @@ const file_edge_client_proto_rawDesc = "" +
 	"\x0eInspectRequest\x10\x84\xdb\x03\x12\x15\n" +
 	"\x0fInspectResponse\x10\x85\xdb\x03\x12\x13\n" +
 	"\rConnectV2Type\x10\x86\xdb\x03\x12\x16\n" +
-	"\x10RouteCircuitType\x10\x87\xdb\x03\x12\x13\n" +
-	"\rE2eePeerToken\x10\x88\xdb\x03\x12\x18\n" +
+	"\x10RouteCircuitType\x10\x87\xdb\x03\x12\x18\n" +
 	"\x13PostureResponseType\x10\xb0T\x12$\n" +
 	"\x1eServicePostureStateRequestType\x10\xe1\xcb\x06\x12%\n" +
 	"\x1fServicePostureStateResponseType\x10\xe2\xcb\x06\x12\"\n" +
@@ -3764,7 +3581,7 @@ const file_edge_client_proto_rawDesc = "" +
 	"!UnsubscribeFromServiceUpdatesType\x10\x95U\x12\x1b\n" +
 	"\x16ResyncPostureStateType\x10\x96U\x12\x19\n" +
 	"\x14ServiceChangeSetType\x10\x97U\x12\x1b\n" +
-	"\x16PostureStateChangeType\x10\x98U*\x9e\n" +
+	"\x16PostureStateChangeType\x10\x98U*\x80\n" +
 	"\n" +
 	"\bHeaderId\x12\b\n" +
 	"\x04ZER0\x10\x00\x12\t\n" +
@@ -3830,8 +3647,7 @@ const file_edge_client_proto_rawDesc = "" +
 	"\x18E2EESupportedModesHeader\x10\xb8\x17\x12\x1d\n" +
 	"\x18E2EEDeterminedModeHeader\x10\xb9\x17\x12\x19\n" +
 	"\x14E2EECircuitJWTHeader\x10\xba\x17\x12\x18\n" +
-	"\x13E2EEDialNonceHeader\x10\xbb\x17\x12\x1c\n" +
-	"\x17E2EEFirstMessagesHeader\x10\xbc\x17\"\x06\b\x91\b\x10\x91\b\"\x06\b\x92\b\x10\x92\b\"\x06\b\xd0\x0f\x10\xcf\x11\"\x06\b\x9c\x18\x10\x9f\x1f*\x14DirectE2EEModeHeader*\x1cDirectE2EECircuitTokenHeader*\xf4\x03\n" +
+	"\x13E2EEDialNonceHeader\x10\xbb\x17\"\x06\b\x91\b\x10\x91\b\"\x06\b\x92\b\x10\x92\b\"\x06\b\xd0\x0f\x10\xcf\x11\"\x06\b\x9c\x18\x10\x9f\x1f*\x14DirectE2EEModeHeader*\x1cDirectE2EECircuitTokenHeader*\xdd\x03\n" +
 	"\x05Error\x12\x06\n" +
 	"\x02OK\x10\x00\x12\f\n" +
 	"\bInternal\x10\x01\x12\x15\n" +
@@ -3854,8 +3670,7 @@ const file_edge_client_proto_rawDesc = "" +
 	"\x14E2eeLegacyNotAllowed\x10\x11\x12\x17\n" +
 	"\x13E2eeNoSupportedMode\x10\x12\x12\x18\n" +
 	"\x14E2eeInvalidDialNonce\x10\x13\x12\x16\n" +
-	"\x12E2eeHeaderTooLarge\x10\x14\x12\x15\n" +
-	"\x11E2eeChainTooLarge\x10\x15*8\n" +
+	"\x12E2eeHeaderTooLarge\x10\x14*8\n" +
 	"\x0fPrecedenceValue\x12\v\n" +
 	"\aDefault\x10\x00\x12\f\n" +
 	"\bRequired\x10\x01\x12\n" +
@@ -3893,7 +3708,7 @@ func file_edge_client_proto_rawDescGZIP() []byte {
 }
 
 var file_edge_client_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
-var file_edge_client_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
+var file_edge_client_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_edge_client_proto_goTypes = []any{
 	(ContentType)(0),                        // 0: ziti.edge_client.pb.ContentType
 	(HeaderId)(0),                           // 1: ziti.edge_client.pb.HeaderId
@@ -3930,45 +3745,40 @@ var file_edge_client_proto_goTypes = []any{
 	(*XgCapability)(nil),                    // 32: ziti.edge_client.pb.XgCapability
 	(*XgControl)(nil),                       // 33: ziti.edge_client.pb.XgControl
 	(*XgControlHeader)(nil),                 // 34: ziti.edge_client.pb.XgControlHeader
-	(*E2EEFirstMessages)(nil),               // 35: ziti.edge_client.pb.E2EEFirstMessages
-	nil,                                     // 36: ziti.edge_client.pb.ServicePostureStateResponse.StatesEntry
-	nil,                                     // 37: ziti.edge_client.pb.ServicePostureState.PoliciesEntry
-	nil,                                     // 38: ziti.edge_client.pb.Policy.PostureQueriesEntry
-	(*PostureQuery_Processes)(nil),          // 39: ziti.edge_client.pb.PostureQuery.Processes
-	(*PostureQuery_Process)(nil),            // 40: ziti.edge_client.pb.PostureQuery.Process
-	(*PostureResponse_TotpToken)(nil),       // 41: ziti.edge_client.pb.PostureResponse.TotpToken
-	(*PostureResponse_Macs)(nil),            // 42: ziti.edge_client.pb.PostureResponse.Macs
-	(*PostureResponse_OperatingSystem)(nil), // 43: ziti.edge_client.pb.PostureResponse.OperatingSystem
-	(*PostureResponse_Domain)(nil),          // 44: ziti.edge_client.pb.PostureResponse.Domain
-	(*PostureResponse_Process)(nil),         // 45: ziti.edge_client.pb.PostureResponse.Process
-	(*PostureResponse_ProcessList)(nil),     // 46: ziti.edge_client.pb.PostureResponse.ProcessList
-	(*PostureResponse_Woken)(nil),           // 47: ziti.edge_client.pb.PostureResponse.Woken
-	(*PostureResponse_Unlocked)(nil),        // 48: ziti.edge_client.pb.PostureResponse.Unlocked
-	(*PostureResponse_SdkInfo)(nil),         // 49: ziti.edge_client.pb.PostureResponse.SdkInfo
-	(*PostureCheckDef_Process)(nil),         // 50: ziti.edge_client.pb.PostureCheckDef.Process
-	(*PostureStateChange_CheckState)(nil),   // 51: ziti.edge_client.pb.PostureStateChange.CheckState
-	(*PostureStateChange_PolicyState)(nil),  // 52: ziti.edge_client.pb.PostureStateChange.PolicyState
-	nil,                                     // 53: ziti.edge_client.pb.E2EEFirstMessages.ModesEntry
-	(*E2EEFirstMessages_MessageList)(nil),   // 54: ziti.edge_client.pb.E2EEFirstMessages.MessageList
-	(*E2EEFirstMessages_Message)(nil),       // 55: ziti.edge_client.pb.E2EEFirstMessages.Message
-	nil,                                     // 56: ziti.edge_client.pb.E2EEFirstMessages.Message.HeadersEntry
-	(*timestamppb.Timestamp)(nil),           // 57: google.protobuf.Timestamp
+	nil,                                     // 35: ziti.edge_client.pb.ServicePostureStateResponse.StatesEntry
+	nil,                                     // 36: ziti.edge_client.pb.ServicePostureState.PoliciesEntry
+	nil,                                     // 37: ziti.edge_client.pb.Policy.PostureQueriesEntry
+	(*PostureQuery_Processes)(nil),          // 38: ziti.edge_client.pb.PostureQuery.Processes
+	(*PostureQuery_Process)(nil),            // 39: ziti.edge_client.pb.PostureQuery.Process
+	(*PostureResponse_TotpToken)(nil),       // 40: ziti.edge_client.pb.PostureResponse.TotpToken
+	(*PostureResponse_Macs)(nil),            // 41: ziti.edge_client.pb.PostureResponse.Macs
+	(*PostureResponse_OperatingSystem)(nil), // 42: ziti.edge_client.pb.PostureResponse.OperatingSystem
+	(*PostureResponse_Domain)(nil),          // 43: ziti.edge_client.pb.PostureResponse.Domain
+	(*PostureResponse_Process)(nil),         // 44: ziti.edge_client.pb.PostureResponse.Process
+	(*PostureResponse_ProcessList)(nil),     // 45: ziti.edge_client.pb.PostureResponse.ProcessList
+	(*PostureResponse_Woken)(nil),           // 46: ziti.edge_client.pb.PostureResponse.Woken
+	(*PostureResponse_Unlocked)(nil),        // 47: ziti.edge_client.pb.PostureResponse.Unlocked
+	(*PostureResponse_SdkInfo)(nil),         // 48: ziti.edge_client.pb.PostureResponse.SdkInfo
+	(*PostureCheckDef_Process)(nil),         // 49: ziti.edge_client.pb.PostureCheckDef.Process
+	(*PostureStateChange_CheckState)(nil),   // 50: ziti.edge_client.pb.PostureStateChange.CheckState
+	(*PostureStateChange_PolicyState)(nil),  // 51: ziti.edge_client.pb.PostureStateChange.PolicyState
+	(*timestamppb.Timestamp)(nil),           // 52: google.protobuf.Timestamp
 }
 var file_edge_client_proto_depIdxs = []int32{
-	36, // 0: ziti.edge_client.pb.ServicePostureStateResponse.states:type_name -> ziti.edge_client.pb.ServicePostureStateResponse.StatesEntry
-	37, // 1: ziti.edge_client.pb.ServicePostureState.policies:type_name -> ziti.edge_client.pb.ServicePostureState.PoliciesEntry
-	38, // 2: ziti.edge_client.pb.Policy.postureQueries:type_name -> ziti.edge_client.pb.Policy.PostureQueriesEntry
-	57, // 3: ziti.edge_client.pb.PostureQuery.timeoutAt:type_name -> google.protobuf.Timestamp
-	39, // 4: ziti.edge_client.pb.PostureQuery.processes:type_name -> ziti.edge_client.pb.PostureQuery.Processes
+	35, // 0: ziti.edge_client.pb.ServicePostureStateResponse.states:type_name -> ziti.edge_client.pb.ServicePostureStateResponse.StatesEntry
+	36, // 1: ziti.edge_client.pb.ServicePostureState.policies:type_name -> ziti.edge_client.pb.ServicePostureState.PoliciesEntry
+	37, // 2: ziti.edge_client.pb.Policy.postureQueries:type_name -> ziti.edge_client.pb.Policy.PostureQueriesEntry
+	52, // 3: ziti.edge_client.pb.PostureQuery.timeoutAt:type_name -> google.protobuf.Timestamp
+	38, // 4: ziti.edge_client.pb.PostureQuery.processes:type_name -> ziti.edge_client.pb.PostureQuery.Processes
 	20, // 5: ziti.edge_client.pb.PostureResponses.responses:type_name -> ziti.edge_client.pb.PostureResponse
-	42, // 6: ziti.edge_client.pb.PostureResponse.macs:type_name -> ziti.edge_client.pb.PostureResponse.Macs
-	43, // 7: ziti.edge_client.pb.PostureResponse.os:type_name -> ziti.edge_client.pb.PostureResponse.OperatingSystem
-	46, // 8: ziti.edge_client.pb.PostureResponse.processList:type_name -> ziti.edge_client.pb.PostureResponse.ProcessList
-	44, // 9: ziti.edge_client.pb.PostureResponse.domain:type_name -> ziti.edge_client.pb.PostureResponse.Domain
-	47, // 10: ziti.edge_client.pb.PostureResponse.woken:type_name -> ziti.edge_client.pb.PostureResponse.Woken
-	48, // 11: ziti.edge_client.pb.PostureResponse.unlocked:type_name -> ziti.edge_client.pb.PostureResponse.Unlocked
-	49, // 12: ziti.edge_client.pb.PostureResponse.sdkInfo:type_name -> ziti.edge_client.pb.PostureResponse.SdkInfo
-	41, // 13: ziti.edge_client.pb.PostureResponse.totpToken:type_name -> ziti.edge_client.pb.PostureResponse.TotpToken
+	41, // 6: ziti.edge_client.pb.PostureResponse.macs:type_name -> ziti.edge_client.pb.PostureResponse.Macs
+	42, // 7: ziti.edge_client.pb.PostureResponse.os:type_name -> ziti.edge_client.pb.PostureResponse.OperatingSystem
+	45, // 8: ziti.edge_client.pb.PostureResponse.processList:type_name -> ziti.edge_client.pb.PostureResponse.ProcessList
+	43, // 9: ziti.edge_client.pb.PostureResponse.domain:type_name -> ziti.edge_client.pb.PostureResponse.Domain
+	46, // 10: ziti.edge_client.pb.PostureResponse.woken:type_name -> ziti.edge_client.pb.PostureResponse.Woken
+	47, // 11: ziti.edge_client.pb.PostureResponse.unlocked:type_name -> ziti.edge_client.pb.PostureResponse.Unlocked
+	48, // 12: ziti.edge_client.pb.PostureResponse.sdkInfo:type_name -> ziti.edge_client.pb.PostureResponse.SdkInfo
+	40, // 13: ziti.edge_client.pb.PostureResponse.totpToken:type_name -> ziti.edge_client.pb.PostureResponse.TotpToken
 	25, // 14: ziti.edge_client.pb.ServiceChangeSet.services:type_name -> ziti.edge_client.pb.ServiceDef
 	27, // 15: ziti.edge_client.pb.ServiceChangeSet.policies:type_name -> ziti.edge_client.pb.PolicyDef
 	28, // 16: ziti.edge_client.pb.ServiceChangeSet.postureChecks:type_name -> ziti.edge_client.pb.PostureCheckDef
@@ -3977,27 +3787,23 @@ var file_edge_client_proto_depIdxs = []int32{
 	5,  // 19: ziti.edge_client.pb.PolicyDef.op:type_name -> ziti.edge_client.pb.Op
 	6,  // 20: ziti.edge_client.pb.PolicyDef.type:type_name -> ziti.edge_client.pb.PolicyType
 	5,  // 21: ziti.edge_client.pb.PostureCheckDef.op:type_name -> ziti.edge_client.pb.Op
-	50, // 22: ziti.edge_client.pb.PostureCheckDef.processes:type_name -> ziti.edge_client.pb.PostureCheckDef.Process
-	57, // 23: ziti.edge_client.pb.PostureStateChange.generatedAt:type_name -> google.protobuf.Timestamp
-	51, // 24: ziti.edge_client.pb.PostureStateChange.checkStates:type_name -> ziti.edge_client.pb.PostureStateChange.CheckState
-	52, // 25: ziti.edge_client.pb.PostureStateChange.policyStates:type_name -> ziti.edge_client.pb.PostureStateChange.PolicyState
-	53, // 26: ziti.edge_client.pb.E2EEFirstMessages.modes:type_name -> ziti.edge_client.pb.E2EEFirstMessages.ModesEntry
-	16, // 27: ziti.edge_client.pb.ServicePostureStateResponse.StatesEntry.value:type_name -> ziti.edge_client.pb.ServicePostureState
-	17, // 28: ziti.edge_client.pb.ServicePostureState.PoliciesEntry.value:type_name -> ziti.edge_client.pb.Policy
-	18, // 29: ziti.edge_client.pb.Policy.PostureQueriesEntry.value:type_name -> ziti.edge_client.pb.PostureQuery
-	40, // 30: ziti.edge_client.pb.PostureQuery.Processes.processes:type_name -> ziti.edge_client.pb.PostureQuery.Process
-	45, // 31: ziti.edge_client.pb.PostureResponse.ProcessList.processes:type_name -> ziti.edge_client.pb.PostureResponse.Process
-	57, // 32: ziti.edge_client.pb.PostureResponse.Woken.Time:type_name -> google.protobuf.Timestamp
-	57, // 33: ziti.edge_client.pb.PostureResponse.Unlocked.Time:type_name -> google.protobuf.Timestamp
-	57, // 34: ziti.edge_client.pb.PostureStateChange.CheckState.timeoutAt:type_name -> google.protobuf.Timestamp
-	54, // 35: ziti.edge_client.pb.E2EEFirstMessages.ModesEntry.value:type_name -> ziti.edge_client.pb.E2EEFirstMessages.MessageList
-	55, // 36: ziti.edge_client.pb.E2EEFirstMessages.MessageList.messages:type_name -> ziti.edge_client.pb.E2EEFirstMessages.Message
-	56, // 37: ziti.edge_client.pb.E2EEFirstMessages.Message.headers:type_name -> ziti.edge_client.pb.E2EEFirstMessages.Message.HeadersEntry
-	38, // [38:38] is the sub-list for method output_type
-	38, // [38:38] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	49, // 22: ziti.edge_client.pb.PostureCheckDef.processes:type_name -> ziti.edge_client.pb.PostureCheckDef.Process
+	52, // 23: ziti.edge_client.pb.PostureStateChange.generatedAt:type_name -> google.protobuf.Timestamp
+	50, // 24: ziti.edge_client.pb.PostureStateChange.checkStates:type_name -> ziti.edge_client.pb.PostureStateChange.CheckState
+	51, // 25: ziti.edge_client.pb.PostureStateChange.policyStates:type_name -> ziti.edge_client.pb.PostureStateChange.PolicyState
+	16, // 26: ziti.edge_client.pb.ServicePostureStateResponse.StatesEntry.value:type_name -> ziti.edge_client.pb.ServicePostureState
+	17, // 27: ziti.edge_client.pb.ServicePostureState.PoliciesEntry.value:type_name -> ziti.edge_client.pb.Policy
+	18, // 28: ziti.edge_client.pb.Policy.PostureQueriesEntry.value:type_name -> ziti.edge_client.pb.PostureQuery
+	39, // 29: ziti.edge_client.pb.PostureQuery.Processes.processes:type_name -> ziti.edge_client.pb.PostureQuery.Process
+	44, // 30: ziti.edge_client.pb.PostureResponse.ProcessList.processes:type_name -> ziti.edge_client.pb.PostureResponse.Process
+	52, // 31: ziti.edge_client.pb.PostureResponse.Woken.Time:type_name -> google.protobuf.Timestamp
+	52, // 32: ziti.edge_client.pb.PostureResponse.Unlocked.Time:type_name -> google.protobuf.Timestamp
+	52, // 33: ziti.edge_client.pb.PostureStateChange.CheckState.timeoutAt:type_name -> google.protobuf.Timestamp
+	34, // [34:34] is the sub-list for method output_type
+	34, // [34:34] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_edge_client_proto_init() }
@@ -4021,7 +3827,7 @@ func file_edge_client_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edge_client_proto_rawDesc), len(file_edge_client_proto_rawDesc)),
 			NumEnums:      13,
-			NumMessages:   44,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

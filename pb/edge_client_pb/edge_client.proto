@@ -47,10 +47,6 @@ enum ContentType {
   ConnectV2Type = 60806;
   RouteCircuitType = 60807;
 
-  // E2eePeerToken carries one endpoint's peer-signed JWT for the libsodium E2EE mode. Each
-  // endpoint sends exactly one, before any Data message.
-  E2eePeerToken = 60808;
-
   PostureResponseType = 10800;
   ServicePostureStateRequestType = 108001;
   ServicePostureStateResponseType = 108002;
@@ -168,9 +164,6 @@ enum HeaderId {
   // E2EEDialNonceHeader: string, 16 to 64 characters from A-Z a-z 0-9 - _, unique per dial. Sent
   // by an SDK on Connect.
   E2EEDialNonceHeader      = 3003;
-  // E2EEFirstMessagesHeader: a marshalled E2EEFirstMessages. Sent by an SDK on Connect and
-  // consumed by the dial-side edge router, which does not relay it.
-  E2EEFirstMessagesHeader  = 3004;
 
   // 3100-3999 is peer data an SDK sends to its peer. Edge routers and controllers relay it
   // without reading it, so no HeaderId may be allocated here.
@@ -207,9 +200,6 @@ enum Error {
   E2eeInvalidDialNonce = 19;
   // E2eeHeaderTooLarge: a header in the E2EE range is over its size limit.
   E2eeHeaderTooLarge = 20;
-  // E2eeChainTooLarge: the certificate chain of an E2eePeerToken is over 8 certificates or
-  // 32 KiB.
-  E2eeChainTooLarge = 21;
 }
 
 enum PrecedenceValue {
@@ -257,8 +247,8 @@ message RouterCapability {
     // BindSuccess indicates the router sends bind-success notifications. Also
     // advertised to older SDKs via the deprecated SupportsBindSuccess header.
     BindSuccess = 6;
-    // E2EE indicates the router relays the E2EE header range, enforces its size limits, checks
-    // the Circuit JWT, and sends the first messages of a dial.
+    // E2EE indicates the router relays the E2EE header range, enforces its size limits, and
+    // checks the Circuit JWT.
     E2EE = 7;
   }
 }
@@ -629,23 +619,5 @@ message XgControlHeader {
     UserVal   = 24;
     // Error: string, set on a response when the traceroute failed
     Error     = 25;
-  }
-}
-
-// E2EEFirstMessages holds the first edge messages a dialer wants sent down a new circuit, keyed
-// by E2EE mode name. The dial-side edge router sends the entry for the picked mode, in order,
-// as the first payload of the circuit and discards the other entries.
-message E2EEFirstMessages {
-  map<string, MessageList> modes = 1;
-
-  message MessageList {
-    repeated Message messages = 1;
-  }
-
-  // Message is one whole edge message.
-  message Message {
-    int32             contentType = 1;
-    map<int32, bytes> headers     = 2;
-    bytes             body        = 3;
   }
 }
