@@ -20,6 +20,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -129,6 +131,56 @@ func Test_checkUsableTlsCertificate(t *testing.T) {
 		cert := &tls.Certificate{}
 
 		err := checkUsableTlsCertificate(cert, x509.NewCertPool(), []string{"network.example.com"}, "identity/id1", time.Now())
+
+		require.Error(t, err)
+	})
+}
+
+// keySetHandler answers every request with its status and body.
+type keySetHandler struct {
+	status int
+	body   []byte
+}
+
+func (self *keySetHandler) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(self.status)
+	_, _ = w.Write(self.body)
+}
+
+func Test_readKeySetDocument(t *testing.T) {
+	t.Run("returns the body of a 200 response", func(t *testing.T) {
+		server := httptest.NewServer(&keySetHandler{status: http.StatusOK, body: []byte(`{"keys":[]}`)})
+		defer server.Close()
+
+		document, err := readKeySetDocument(server.Client(), server.URL+controllerKeySetPath)
+
+		require.NoError(t, err)
+		require.Equal(t, `{"keys":[]}`, string(document))
+	})
+
+	t.Run("rejects a response that is not a 200", func(t *testing.T) {
+		server := httptest.NewServer(&keySetHandler{status: http.StatusNotFound, body: []byte(`{"keys":[]}`)})
+		defer server.Close()
+
+		_, err := readKeySetDocument(server.Client(), server.URL+controllerKeySetPath)
+
+		require.ErrorContains(t, err, "404")
+	})
+
+	t.Run("rejects a body over the size limit", func(t *testing.T) {
+		server := httptest.NewServer(&keySetHandler{status: http.StatusOK, body: make([]byte, controllerKeySetSizeLimit+1)})
+		defer server.Close()
+
+		_, err := readKeySetDocument(server.Client(), server.URL+controllerKeySetPath)
+
+		require.ErrorContains(t, err, "larger than")
+	})
+
+	t.Run("rejects a server whose certificate the client does not trust", func(t *testing.T) {
+		server := httptest.NewTLSServer(&keySetHandler{status: http.StatusOK, body: []byte(`{"keys":[]}`)})
+		defer server.Close()
+
+		_, err := readKeySetDocument(&http.Client{}, server.URL+controllerKeySetPath)
 
 		require.Error(t, err)
 	})
