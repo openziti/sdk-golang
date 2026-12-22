@@ -1,0 +1,183 @@
+/*
+	Copyright NetFoundry Inc.
+
+	Licensed under the Apache License, Version 2.0 (the "License");
+	you may not use this file except in compliance with the License.
+	You may obtain a copy of the License at
+
+	https://www.apache.org/licenses/LICENSE-2.0
+
+	Unless required by applicable law or agreed to in writing, software
+	distributed under the License is distributed on an "AS IS" BASIS,
+	WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+	See the License for the specific language governing permissions and
+	limitations under the License.
+*/
+
+package ziti
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/michaelquigley/pfxlog"
+	"github.com/openziti/edge-api/rest_client_api_client/informational"
+	"github.com/openziti/edge-api/rest_model"
+	apis "github.com/openziti/sdk-golang/v2/edge-apis"
+	"github.com/openziti/sdk-golang/v2/ziti/edge/e2ee"
+)
+
+const (
+	e2eeAllowedModesSetting = "e2ee.allowedModes"
+	e2eeAllowLegacySetting  = "e2ee.allowLegacy"
+)
+
+// e2eeSettings holds what a controller's version endpoint reports about E2EE.
+type e2eeSettings struct {
+	// controllerCapable is true when the controller lists the E2EE capability and at least one
+	// trust domain.
+	controllerCapable bool
+
+	// trustDomains holds the network's SPIFFE trust domains.
+	trustDomains []string
+
+	// allowedModes holds the e2ee.allowedModes network setting, in the network's order of
+	// precedence. It is nil when the controller does not publish the setting.
+	allowedModes []string
+
+	// allowLegacy holds the e2ee.allowLegacy network setting. It is true when the controller
+	// does not publish the setting.
+	allowLegacy bool
+}
+
+// newE2EESettings reads the E2EE capability, the trust domains, and the e2ee network settings
+// from a controller's version.
+func newE2EESettings(version *rest_model.Version) (*e2eeSettings, error) {
+	if version == nil {
+		return nil, errors.New("no controller version to read the E2EE settings from")
+	}
+
+	result := &e2eeSettings{
+		allowLegacy: true,
+	}
+
+	for _, trustDomain := range version.TrustDomains {
+		if trustDomain != "" {
+			result.trustDomains = append(result.trustDomains, trustDomain)
+		}
+	}
+
+	result.controllerCapable = len(result.trustDomains) > 0 && slices.Contains(version.Capabilities, string(rest_model.CapabilitiesE2EE))
+
+	if value, found := version.NetworkSettings[e2eeAllowLegacySetting]; found {
+		allowLegacy, ok := value.(bool)
+		if !ok {
+			return nil, fmt.Errorf("network setting %s is a %T, expected a boolean", e2eeAllowLegacySetting, value)
+		}
+		result.allowLegacy = allowLegacy
+	}
+
+	if value, found := version.NetworkSettings[e2eeAllowedModesSetting]; found {
+		entries, ok := value.([]any)
+		if !ok {
+			return nil, fmt.Errorf("network setting %s is a %T, expected a list", e2eeAllowedModesSetting, value)
+		}
+		result.allowedModes = make([]string, 0, len(entries))
+		for _, entry := range entries {
+			mode, ok := entry.(string)
+			if !ok {
+				return nil, fmt.Errorf("network setting %s holds a %T, expected a string", e2eeAllowedModesSetting, entry)
+			}
+			result.allowedModes = append(result.allowedModes, mode)
+		}
+	}
+
+	return result, nil
+}
+
+// supportedModes returns the modes in implemented that the network allows, in the order of
+// implemented. It returns nil when controllerCapable is false.
+func (self *e2eeSettings) supportedModes(implemented []string) []string {
+	if !self.controllerCapable {
+		return nil
+	}
+
+	var result []string
+	for _, mode := range implemented {
+		if slices.Contains(self.allowedModes, mode) {
+			result = append(result, mode)
+		}
+	}
+	return result
+}
+
+// e2eeCertificate returns the certificate this client presents for E2EE. It returns the
+// certificate of the credentials when that is usable for E2EE. Otherwise it returns the API
+// Session Certificate, requesting one when none is stored. It returns an error when neither is
+// usable.
+func (self *CtrlClient) e2eeCertificate(settings *e2eeSettings, now time.Time) (*tls.Certificate, error) {
+	apiSession := self.GetCurrentApiSession()
+	if apiSession == nil {
+		return nil, errors.New("no API Session to select an E2EE certificate for")
+	}
+
+	endpoint := "identity/" + apiSession.GetIdentityId()
+	roots := self.TlsAwareTransport.GetTlsClientConfig().RootCAs
+
+	if idProvider, ok := self.Credentials.(apis.IdentityProvider); ok {
+		if cert := idProvider.GetIdentity().Cert(); cert != nil {
+			err := checkUsableTlsCertificate(cert, roots, settings.trustDomains, endpoint, now)
+			if err == nil {
+				return cert, nil
+			}
+			pfxlog.Logger().WithError(err).Debug("the certificate of the credentials is not usable for E2EE, using an API Session Certificate")
+		}
+	}
+
+	chain, err := self.ensureApiSessionCertificate()
+	if err != nil {
+		return nil, fmt.Errorf("could not get an API Session Certificate for E2EE: %w", err)
+	}
+
+	if err = e2ee.CheckUsableCertificate(chain, roots, settings.trustDomains, endpoint, now); err != nil {
+		return nil, fmt.Errorf("the API Session Certificate is not usable for E2EE: %w", err)
+	}
+
+	cert := &tls.Certificate{PrivateKey: self.GetApiSessionPrivateKey(), Leaf: chain[0]}
+	for _, entry := range chain {
+		cert.Certificate = append(cert.Certificate, entry.Raw)
+	}
+	return cert, nil
+}
+
+// checkUsableTlsCertificate applies e2ee.CheckUsableCertificate to the chain of cert.
+func checkUsableTlsCertificate(cert *tls.Certificate, roots *x509.CertPool, trustDomains []string, endpoint string, now time.Time) error {
+	chain := make([]*x509.Certificate, 0, len(cert.Certificate))
+	for _, der := range cert.Certificate {
+		parsed, err := x509.ParseCertificate(der)
+		if err != nil {
+			return fmt.Errorf("could not parse the certificate chain: %w", err)
+		}
+		chain = append(chain, parsed)
+	}
+
+	return e2ee.CheckUsableCertificate(chain, roots, trustDomains, endpoint, now)
+}
+
+// loadE2EESettings requests the controller's version and returns the E2EE settings it reports.
+// Every call sends a request, as the network settings can change between dials.
+func (self *CtrlClient) loadE2EESettings() (*e2eeSettings, error) {
+	result, err := self.API.Informational.ListVersion(informational.NewListVersionParams())
+	if err != nil {
+		return nil, fmt.Errorf("could not read the controller version: %w", err)
+	}
+	if result == nil || result.Payload == nil {
+		return nil, errors.New("the controller returned no version")
+	}
+
+	return newE2EESettings(result.Payload.Data)
+}

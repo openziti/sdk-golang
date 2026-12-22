@@ -16,7 +16,7 @@ require (
 	github.com/michaelquigley/pfxlog v0.6.10
 	github.com/mitchellh/mapstructure v1.5.0
 	github.com/openziti/channel/v5 v5.0.40
-	github.com/openziti/edge-api v0.36.1
+	github.com/openziti/edge-api v0.37.1-0.20261222162648-80096711cb8c
 	github.com/openziti/foundation/v2 v2.0.106
 	github.com/openziti/identity v1.0.145
 	github.com/openziti/metrics v1.4.5
