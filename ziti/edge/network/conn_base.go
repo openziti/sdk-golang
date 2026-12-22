@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -86,9 +87,9 @@ const (
 	flagSentFIN
 	flagFinRead
 	flagStateClosedReceived
-	// flagClosedByApp is set by the application's Close, before the close wakes a waiting read, so
-	// the read sees it. An xgress conn's reads then return io.EOF at once, where after any other
-	// close they return what is held first.
+	// flagClosedByApp is set by the application's Close, before the close wakes waiting reads and
+	// writes, so they see it. Reads and writes then fail with net.ErrClosed, where after any other
+	// close reads return what is held, then io.EOF.
 	flagClosedByApp
 )
 
@@ -292,27 +293,57 @@ func (base *edgeConnBase) establishServerCrypto(keypair *kx.KeyPair, peerKey []b
 	return txHeader, nil
 }
 
-// Read delegates to the chunk reader, after a fast-path check for closed
-// connections. The reader handles buffering, decryption, and multipart
-// splitting.
+// Read reads the conn's data through the chunk reader, which handles buffering, decryption and
+// multipart splitting. Once the application has closed the conn, Read returns an error wrapping
+// net.ErrClosed and no data, as does a Read waiting when Close is called. After any other close it
+// returns what the conn still holds, then io.EOF.
 func (base *edgeConnBase) Read(p []byte) (int, error) {
-	if base.flags.IsSet(flagClosed) {
-		return 0, io.EOF
+	// A Read that reached an xgress conn's end of stream after Close would send the peer a
+	// write-failed, which not every peer handles, so a closed conn skips the reader.
+	if base.flags.IsSet(flagClosedByApp) {
+		return 0, net.ErrClosed
 	}
-	return base.chunkReader.Read(p)
+	n, err := base.chunkReader.Read(p)
+	// Checked again so that a Read waiting when Close ran reports the close too.
+	if base.flags.IsSet(flagClosedByApp) {
+		return 0, net.ErrClosed
+	}
+	return n, err
 }
 
-// writeTo writes data to the given writer, applying end-to-end encryption via
-// base.sender when configured. Mode-specific conn types pass their own writer
-// (msgCh for legacy, xgress writeAdapter for xgress).
+// closedErr returns the error I/O on a closed conn returns, or nil while the conn is open: net.ErrClosed
+// once the application has closed it.
+func (base *edgeConnBase) closedErr() error {
+	if base.flags.IsSet(flagClosedByApp) {
+		return net.ErrClosed
+	}
+	if base.IsClosed() {
+		return errors.New("connection closed")
+	}
+	return nil
+}
+
+// writeTo writes data to the given writer, applying end-to-end encryption via base.sender when
+// configured. Mode-specific conn types pass their own writer (msgCh for legacy, xgress writeAdapter
+// for xgress). A write the close of the conn ends returns the closed error, not how it was ended.
 func (base *edgeConnBase) writeTo(data []byte, w io.Writer) (int, error) {
+	if err := base.closedErr(); err != nil {
+		return 0, err
+	}
 	if base.flags.IsSet(flagSentFIN) {
-		if base.IsClosed() {
-			return 0, errors.New("connection closed")
-		}
 		return 0, errors.New("connection closed for writes")
 	}
 
+	n, err := base.write(data, w)
+	if err != nil {
+		if closedErr := base.closedErr(); closedErr != nil {
+			return 0, closedErr
+		}
+	}
+	return n, err
+}
+
+func (base *edgeConnBase) write(data []byte, w io.Writer) (int, error) {
 	if base.sender != nil {
 		base.Lock()
 		defer base.Unlock()

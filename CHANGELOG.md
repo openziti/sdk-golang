@@ -64,6 +64,19 @@
   payload ingester, since SDK flow control connections take in their data on the router channel's
   receive goroutine.
 
+* A connection its application has closed behaves as a `net.Conn` does: `Read` and `Write`,
+  including calls already waiting when `Close` runs, fail with an error wrapping `net.ErrClosed`.
+  `Read` used to return `io.EOF`, and `Write` failed with an error nothing could match. Code that
+  treats only `io.EOF` as a clean end, such as a copy loop reading a connection another goroutine
+  closes, should accept `net.ErrClosed` too, as it would for a TCP connection. A connection the
+  other side closes still hands its reader the data it holds, then `io.EOF`.
+
+* Read and write deadline errors wrap `os.ErrDeadlineExceeded`, so
+  `errors.Is(err, os.ErrDeadlineExceeded)` matches them as it does for other `net.Conn`
+  implementations, and they still report `Timeout()`. A write deadline on a connection without SDK
+  flow control used to fail with the channel's timeout error, which `channel.IsTimeout` matched and
+  now doesn't.
+
 * `network.NewMultiListener` takes the listener's initial cost and precedence, and
   `network.MultiListener` adds `GetCostAndPrecedence()`, which reports the values new binds carry.
   A listener's cost and precedence updates now apply to every later bind, not only the routers it
@@ -121,6 +134,9 @@
   hands its reader that data before EOF; only the application's own close ends reads immediately.
   It sends its acks from a goroutine of its own, so a router channel that has stopped taking acks
   no longer holds up data for other connections on that router or on the context's other routers.
+
+* Closing a connection without SDK flow control wakes a `Write` waiting to send. The write used to
+  stay blocked until the router channel took its data, however long that was.
 
 * A connection without SDK flow control (the default for listens and V1 dials) queues up to
   4 MiB of received data its application hasn't read, set with

@@ -18,7 +18,10 @@ package network
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io"
+	"net"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,36 +34,68 @@ import (
 )
 
 // unackedTestChannel accepts everything sent on it and never replies, so nothing an xgress sends
-// through it is acknowledged.
+// through it is acknowledged. It keeps every message written.
 type unackedTestChannel struct {
 	NoopTestChannel
 	closeNotify chan struct{}
 	stalled     atomic.Bool
+	resumed     chan struct{}
+	lock        sync.Mutex
+	written     []*channel.Message
 }
 
 func newUnackedTestChannel() *unackedTestChannel {
-	return &unackedTestChannel{closeNotify: make(chan struct{})}
+	return &unackedTestChannel{closeNotify: make(chan struct{}), resumed: make(chan struct{})}
 }
 
-// stall makes every later send wait for queue space that never comes, as on a channel whose peer has
-// stopped reading. Nothing sent from then on is written.
+// stall makes every later send wait for queue space, as on a channel whose peer has stopped reading,
+// until resume is called. Nothing sent from then on is written before that.
 func (ch *unackedTestChannel) stall() {
 	ch.stalled.Store(true)
 }
 
-// Send reports s written, as a channel does once the bytes reach the wire. Once the channel is
-// stalled, it waits as on a full queue until s's context ends, and returns that context's error.
+// resume lets the sends stall held, and every later send, through. Call it at most once.
+func (ch *unackedTestChannel) resume() {
+	ch.stalled.Store(false)
+	close(ch.resumed)
+}
+
+// Send reports s written, as a channel does once the bytes reach the wire. While the channel is
+// stalled, it waits as on a full queue until s's context ends, and returns that context's error, or
+// until the channel resumes.
 func (ch *unackedTestChannel) Send(s channel.Sendable) error {
 	if ch.stalled.Load() {
-		<-s.Context().Done()
-		return s.Context().Err()
+		select {
+		case <-s.Context().Done():
+			return s.Context().Err()
+		case <-ch.resumed:
+		}
 	}
+	ch.lock.Lock()
+	ch.written = append(ch.written, s.Msg())
+	ch.lock.Unlock()
 	if listener := s.SendListener(); listener != nil {
 		listener.NotifyQueued()
 		listener.NotifyBeforeWrite()
 		listener.NotifyAfterWrite()
 	}
 	return nil
+}
+
+// payloadsWithFlag counts the xgress payloads written with flag set.
+func (ch *unackedTestChannel) payloadsWithFlag(flag xgress.Flag) int {
+	ch.lock.Lock()
+	defer ch.lock.Unlock()
+	count := 0
+	for _, msg := range ch.written {
+		if msg.ContentType != xgress.ContentTypePayloadType {
+			continue
+		}
+		if payload, err := xgress.UnmarshallPayload(msg); err == nil && payload.GetFlags()&uint32(flag) != 0 {
+			count++
+		}
+	}
+	return count
 }
 
 func (ch *unackedTestChannel) TrySend(s channel.Sendable) (bool, error) {
@@ -216,25 +251,6 @@ func Test_XgressConn_ReaderTakesHeldDataAfterRouterTeardown(t *testing.T) {
 	req.Equal("hello world", string(read))
 }
 
-// Once the application closes the conn, reads end at once, whatever the conn still holds: the rest
-// of a chunk an earlier Read took part of, and a chunk not read at all.
-func Test_XgressConn_ReadAfterApplicationCloseReturnsEOF(t *testing.T) {
-	req := require.New(t)
-	conn, _, ch := newXgressCloseTestConn(t)
-	conn.AcceptMessage(xgPayloadMsg(0, 0, []byte("hello")), ch)
-	conn.AcceptMessage(xgPayloadMsg(1, 0, []byte("world")), ch)
-	req.NoError(conn.SetReadDeadline(time.Now().Add(5 * time.Second)))
-	buf := make([]byte, 1)
-	n, err := conn.Read(buf)
-	req.NoError(err)
-	req.Equal("h", string(buf[:n]))
-
-	req.NoError(conn.Close())
-	n, err = conn.Read(make([]byte, 16))
-	req.Equal(0, n)
-	req.ErrorIs(err, io.EOF)
-}
-
 // Taking in payloads never waits on the router channel, whose receive goroutine delivers them, even
 // once the channel has stalled and their acks can't be sent.
 func Test_XgressConn_PayloadReceiptDoesNotWaitOnChannel(t *testing.T) {
@@ -247,4 +263,51 @@ func Test_XgressConn_PayloadReceiptDoesNotWaitOnChannel(t *testing.T) {
 			conn.AcceptMessage(xgPayloadMsg(int32(seq), 0, []byte("x")), sdkCh)
 		}
 	})
+}
+
+// capabilitiesMsg returns the terminator's capabilities response as the router delivers it, telling
+// an initiator's xgress that the terminator supports EOF.
+func capabilitiesMsg(seq int32) *channel.Message {
+	caps := make([]byte, 4)
+	binary.BigEndian.PutUint32(caps, xgress.CapabilityEOFMask)
+	payload := &xgress.Payload{
+		CircuitId: "test-circuit",
+		Flags:     xgress.SetOriginatorFlag(0, xgress.Terminator),
+		Sequence:  seq,
+		Headers:   map[uint8][]byte{xgress.HeaderKeyCapabilities: caps},
+	}
+	msg := payload.Marshall()
+	msg.ContentType = edge.ContentTypeXgPayload
+	return msg
+}
+
+// requireReadsHello reads the "hello" the test delivered, which the xgress takes in after anything
+// sequenced before it, such as a capabilities response.
+func requireReadsHello(t *testing.T, conn *edgeConnXgress) {
+	t.Helper()
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+	buf := make([]byte, 16)
+	n, err := conn.Read(buf)
+	require.NoError(t, err)
+	require.Equal(t, "hello", string(buf[:n]))
+}
+
+// When the application closes a conn, it sends the peer the EOF that ends its own data and no
+// write-failed, which not every peer handles, even when the peer supports EOF; a Read after Close
+// doesn't reach the xgress to send one either.
+func Test_XgressConn_CloseSendsNoWriteFailed(t *testing.T) {
+	req := require.New(t)
+	ch := newUnackedTestChannel()
+	conn, _, sdkCh := newXgressCloseTestConnOn(t, ch)
+	conn.AcceptMessage(capabilitiesMsg(0), sdkCh)
+	conn.AcceptMessage(xgPayloadMsg(1, 0, []byte("hello")), sdkCh)
+	requireReadsHello(t, conn)
+	req.True(conn.xg.PeerSupportsEOF())
+
+	req.NoError(conn.Close())
+	req.Equal(1, ch.payloadsWithFlag(xgress.PayloadFlagEOF))
+
+	_, err := conn.Read(make([]byte, 16))
+	req.ErrorIs(err, net.ErrClosed)
+	req.Zero(ch.payloadsWithFlag(xgress.PayloadFlagWriteFailed))
 }
