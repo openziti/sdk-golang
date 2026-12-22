@@ -31,6 +31,7 @@ import (
 	"github.com/openziti/sdk-golang/v2/secretstream/kx"
 	"github.com/openziti/sdk-golang/v2/xgress"
 	"github.com/openziti/sdk-golang/v2/ziti/edge"
+	"github.com/openziti/sdk-golang/v2/ziti/edge/e2ee"
 	pkgerrors "github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
 )
@@ -356,6 +357,16 @@ func (conn *edgeConnLegacy) establishClientCrypto(keypair *kx.KeyPair, peerKey [
 	return nil
 }
 
+// establishE2EEClient runs the dialer's side of the E2EE mode of circuit on this conn.
+func (conn *edgeConnLegacy) establishE2EEClient(circuit *e2ee.Circuit) error {
+	return conn.establishLibsodiumClient(circuit, &conn.msgCh, conn.SetReadDeadline)
+}
+
+// establishE2EEServer runs the host's side of the E2EE mode of circuit on this conn.
+func (conn *edgeConnLegacy) establishE2EEServer(circuit *e2ee.Circuit) error {
+	return conn.establishLibsodiumServer(circuit, &conn.msgCh, conn.SetReadDeadline)
+}
+
 func (conn *edgeConnLegacy) AcceptMessage(msg *channel.Message, ch edge.SdkChannel) {
 	conn.TraceMsg("AcceptMessage", msg)
 
@@ -396,6 +407,7 @@ type acceptableConn interface {
 	Marker() string
 	DataSink() io.Writer
 	close(notifyCtrl bool)
+	establishE2EEServer(circuit *e2ee.Circuit) error
 }
 
 type newConnHandler struct {
@@ -406,6 +418,9 @@ type newConnHandler struct {
 	txHeader             []byte
 	routerProvidedConnId bool
 	circuitId            string
+
+	// e2eeCircuit is the checked circuit of the dial. Nil when the bind negotiated no E2EE mode.
+	e2eeCircuit *e2ee.Circuit
 }
 
 func (self *newConnHandler) dialFailed(err error) {
@@ -464,6 +479,14 @@ func (self *newConnHandler) dialSucceeded() (error, bool) {
 			return err, true
 		}
 		newConnLogger.Debug("tx crypto established")
+	}
+
+	if !runsLegacyE2EE(self.e2eeCircuit) {
+		if err := self.edgeCh.establishE2EEServer(self.e2eeCircuit); err != nil {
+			newConnLogger.WithError(err).Error("failed to establish E2EE")
+			self.edgeCh.close(true)
+			return err, true
+		}
 	}
 
 	return nil, false

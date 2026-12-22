@@ -65,6 +65,9 @@ type CircuitClaims struct {
 
 	// Mode is the E2EE mode the controller picked.
 	Mode string `json:"z_e2eem"`
+
+	// KeyId is the id of the controller key that signed the JWT. VerifyCircuitJwt sets it.
+	KeyId string `json:"-"`
 }
 
 // Peer returns the endpoint on the other side of the circuit from role.
@@ -115,7 +118,7 @@ func VerifyCircuitJwt(token string, keyFunc jwt.Keyfunc, check *CircuitJwtCheck)
 	}
 
 	claims := &CircuitClaims{}
-	_, err := jwt.ParseWithClaims(token, claims, keyFunc,
+	parsed, err := jwt.ParseWithClaims(token, claims, keyFunc,
 		jwt.WithValidMethods(circuitJwtSigningMethods),
 		jwt.WithExpirationRequired(),
 		jwt.WithIssuedAt(),
@@ -156,6 +159,8 @@ func VerifyCircuitJwt(token string, keyFunc jwt.Keyfunc, check *CircuitJwtCheck)
 	if check.Role == RoleDialer && (check.DialNonce == "" || claims.DialNonce != check.DialNonce) {
 		return nil, errors.New("the Circuit JWT dial nonce is not the one sent")
 	}
+
+	claims.KeyId, _ = parsed.Header["kid"].(string)
 
 	return claims, nil
 }

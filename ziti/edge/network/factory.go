@@ -413,16 +413,9 @@ func (conn *routerConn) ConnectV2(ctx context.Context, service *rest_model.Servi
 	// arrives once CircuitStart releases terminator data has somewhere to land.
 	ec.start()
 
-	if err := checkE2EEReply(logger, offer, replyMsg, circuitId); err != nil {
+	if err := establishDialedE2EE(logger, offer, replyMsg, circuitId, keyPair, crypto, ec); err != nil {
 		_ = ec.Close()
 		return nil, err
-	}
-
-	if crypto {
-		if err := establishClientCryptoFromReply(logger, replyMsg, keyPair, ec.establishClientCrypto); err != nil {
-			_ = ec.Close()
-			return nil, err
-		}
 	}
 
 	logger.Debug("connected via v2")
@@ -537,16 +530,9 @@ func (conn *routerConn) buildV1XgressConn(
 	// Start the xgress only after the sink is registered (see C1).
 	ec.start()
 
-	if err := checkE2EEReply(logger, offer, replyMsg, circuitId); err != nil {
+	if err := establishDialedE2EE(logger, offer, replyMsg, circuitId, keyPair, crypto, ec); err != nil {
 		_ = ec.Close()
 		return nil, err
-	}
-
-	if crypto {
-		if err := establishClientCryptoFromReply(logger, replyMsg, keyPair, ec.establishClientCrypto); err != nil {
-			_ = ec.Close()
-			return nil, err
-		}
 	}
 
 	logger.Debug("connected (xgress)")
@@ -589,16 +575,9 @@ func (conn *routerConn) buildV1LegacyConn(
 		pfxlog.Logger().Warnf("error adding message sink %s[%d]: %v", serviceName, connId, err)
 	}
 
-	if err := checkE2EEReply(logger, offer, replyMsg, circuitId); err != nil {
+	if err := establishDialedE2EE(logger, offer, replyMsg, circuitId, keyPair, crypto, ec); err != nil {
 		_ = ec.Close()
 		return nil, err
-	}
-
-	if crypto {
-		if err := establishClientCryptoFromReply(logger, replyMsg, keyPair, ec.establishClientCrypto); err != nil {
-			_ = ec.Close()
-			return nil, err
-		}
 	}
 
 	logger.Debug("connected (legacy)")

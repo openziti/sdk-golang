@@ -224,7 +224,7 @@ func readKeySetDocument(client *http.Client, keySetUrl string) ([]byte, error) {
 }
 
 // implementedE2EEModes holds the E2EE modes this SDK implements.
-var implementedE2EEModes []string
+var implementedE2EEModes = []string{e2ee.ModeLibsodium}
 
 // e2eeState holds what a context keeps between dials and binds to negotiate E2EE: the E2EE
 // settings of the network and the controller key set.
@@ -281,17 +281,19 @@ func isE2EESettingsDenial(err error) bool {
 // newE2EENegotiation returns what a dial or a bind of the service offers for E2EE. It offers
 // the implemented modes the network allows when cert is not nil, and no modes otherwise. It
 // returns nil when the controller does not implement E2EE.
-func newE2EENegotiation(settings *e2eeSettings, implemented []string, serviceId string, identityId string, cert *tls.Certificate, keyfunc jwt.Keyfunc) *e2ee.Negotiation {
+func newE2EENegotiation(settings *e2eeSettings, implemented []string, serviceId string, identityId string, cert *tls.Certificate, roots *x509.CertPool, keyfunc jwt.Keyfunc) *e2ee.Negotiation {
 	if !settings.controllerCapable {
 		return nil
 	}
 
 	negotiation := &e2ee.Negotiation{
-		AllowLegacy: settings.allowLegacy,
-		Endpoint:    "identity/" + identityId,
-		ServiceId:   serviceId,
-		Certificate: cert,
-		Keyfunc:     keyfunc,
+		AllowLegacy:  settings.allowLegacy,
+		Endpoint:     "identity/" + identityId,
+		ServiceId:    serviceId,
+		Certificate:  cert,
+		Roots:        roots,
+		TrustDomains: settings.trustDomains,
+		Keyfunc:      keyfunc,
 	}
 
 	if cert != nil {
@@ -305,7 +307,7 @@ func newE2EENegotiation(settings *e2eeSettings, implemented []string, serviceId 
 // which leaves the dial or bind on Legacy E2EE, when this SDK implements no mode, when the
 // controller does not implement E2EE, and when the E2EE settings cannot be read.
 func (context *ContextImpl) e2eeNegotiation(service *rest_model.ServiceDetail) *e2ee.Negotiation {
-	if len(implementedE2EEModes) == 0 {
+	if len(implementedE2EEModes) == 0 || context.CtrlClt == nil {
 		return nil
 	}
 
@@ -332,7 +334,9 @@ func (context *ContextImpl) e2eeNegotiation(service *rest_model.ServiceDetail) *
 
 	keySet := context.e2ee.getKeySet(context.CtrlClt.readControllerKeySet)
 
-	return newE2EENegotiation(settings, implementedE2EEModes, stringz.OrEmpty(service.ID), apiSession.GetIdentityId(), cert, keySet.Keyfunc)
+	roots := context.CtrlClt.TlsAwareTransport.GetTlsClientConfig().RootCAs
+
+	return newE2EENegotiation(settings, implementedE2EEModes, stringz.OrEmpty(service.ID), apiSession.GetIdentityId(), cert, roots, keySet.Keyfunc)
 }
 
 // loadE2EESettings requests the controller's version and returns the E2EE settings it reports.

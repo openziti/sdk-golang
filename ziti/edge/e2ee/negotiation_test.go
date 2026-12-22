@@ -178,11 +178,12 @@ func Test_Offer_Check(t *testing.T) {
 		headers, err := replyHeaders(fixture)
 		require.NoError(t, err)
 
-		mode, claims, err := offer.Check(headers, "circuit1")
+		circuit, err := offer.Check(headers, "circuit1")
 
 		require.NoError(t, err)
-		require.Equal(t, "tls13", mode)
-		require.Equal(t, "identity/host1", claims.Peer(RoleDialer))
+		require.Equal(t, "tls13", circuit.Mode)
+		require.Equal(t, "circuit1", circuit.Id)
+		require.Equal(t, "identity/host1", circuit.Claims.Peer(RoleDialer))
 	})
 
 	t.Run("a host accepts an offered mode with a Circuit JWT that names it", func(t *testing.T) {
@@ -194,11 +195,11 @@ func Test_Offer_Check(t *testing.T) {
 		headers, err := replyHeaders(fixture)
 		require.NoError(t, err)
 
-		mode, claims, err := offer.Check(headers, "circuit1")
+		circuit, err := offer.Check(headers, "circuit1")
 
 		require.NoError(t, err)
-		require.Equal(t, "tls13", mode)
-		require.Equal(t, "identity/dialer1", claims.Peer(RoleHost))
+		require.Equal(t, "tls13", circuit.Mode)
+		require.Equal(t, "identity/dialer1", circuit.Claims.Peer(RoleHost))
 	})
 
 	t.Run("an offer that sent no modes lands on legacy without a Circuit JWT", func(t *testing.T) {
@@ -207,11 +208,11 @@ func Test_Offer_Check(t *testing.T) {
 		offer, err := negotiation.NewOffer(RoleDialer, false)
 		require.NoError(t, err)
 
-		mode, claims, err := offer.Check(map[int32][]byte{}, "circuit1")
+		circuit, err := offer.Check(map[int32][]byte{}, "circuit1")
 
 		require.NoError(t, err)
-		require.Equal(t, ModeLegacy, mode)
-		require.Nil(t, claims)
+		require.Equal(t, ModeLegacy, circuit.Mode)
+		require.Nil(t, circuit.Claims)
 	})
 
 	t.Run("accepts the legacy mode when the network allows Legacy E2EE", func(t *testing.T) {
@@ -224,10 +225,10 @@ func Test_Offer_Check(t *testing.T) {
 		headers, err := replyHeaders(fixture)
 		require.NoError(t, err)
 
-		mode, _, err := offer.Check(headers, "circuit1")
+		circuit, err := offer.Check(headers, "circuit1")
 
 		require.NoError(t, err)
-		require.Equal(t, ModeLegacy, mode)
+		require.Equal(t, ModeLegacy, circuit.Mode)
 	})
 
 	t.Run("rejects the legacy mode when the network does not allow Legacy E2EE", func(t *testing.T) {
@@ -241,7 +242,7 @@ func Test_Offer_Check(t *testing.T) {
 		headers, err := replyHeaders(fixture)
 		require.NoError(t, err)
 
-		_, _, err = offer.Check(headers, "circuit1")
+		_, err = offer.Check(headers, "circuit1")
 
 		require.ErrorContains(t, err, "does not allow Legacy E2EE")
 	})
@@ -256,7 +257,7 @@ func Test_Offer_Check(t *testing.T) {
 		require.NoError(t, err)
 		delete(headers, circuitJwtHeader)
 
-		_, _, err = offer.Check(headers, "circuit1")
+		_, err = offer.Check(headers, "circuit1")
 
 		require.ErrorContains(t, err, "no Circuit JWT")
 	})
@@ -271,7 +272,7 @@ func Test_Offer_Check(t *testing.T) {
 		require.NoError(t, err)
 		delete(headers, determinedModeHeader)
 
-		_, _, err = offer.Check(headers, "circuit1")
+		_, err = offer.Check(headers, "circuit1")
 
 		require.ErrorContains(t, err, "no E2EE mode")
 	})
@@ -286,7 +287,7 @@ func Test_Offer_Check(t *testing.T) {
 		headers, err := replyHeaders(fixture)
 		require.NoError(t, err)
 
-		_, _, err = offer.Check(headers, "circuit1")
+		_, err = offer.Check(headers, "circuit1")
 
 		require.ErrorContains(t, err, "was not offered")
 	})
@@ -301,7 +302,7 @@ func Test_Offer_Check(t *testing.T) {
 		require.NoError(t, err)
 		headers[determinedModeHeader] = []byte(ModeLegacy)
 
-		_, _, err = offer.Check(headers, "circuit1")
+		_, err = offer.Check(headers, "circuit1")
 
 		require.ErrorContains(t, err, "names mode")
 	})
@@ -314,7 +315,7 @@ func Test_Offer_Check(t *testing.T) {
 		headers, err := replyHeaders(fixture)
 		require.NoError(t, err)
 
-		_, _, err = offer.Check(headers, "circuit1")
+		_, err = offer.Check(headers, "circuit1")
 
 		require.ErrorContains(t, err, "dial nonce")
 	})
@@ -328,7 +329,7 @@ func Test_Offer_Check(t *testing.T) {
 		headers, err := replyHeaders(fixture)
 		require.NoError(t, err)
 
-		_, _, err = offer.Check(headers, "circuit2")
+		_, err = offer.Check(headers, "circuit2")
 
 		require.ErrorContains(t, err, "is for circuit")
 	})
@@ -343,7 +344,7 @@ func Test_Offer_Check(t *testing.T) {
 		headers, err := replyHeaders(fixture)
 		require.NoError(t, err)
 
-		_, _, err = offer.Check(headers, "circuit1")
+		_, err = offer.Check(headers, "circuit1")
 
 		require.ErrorContains(t, err, "is for service")
 	})
@@ -358,7 +359,7 @@ func Test_Offer_Check(t *testing.T) {
 		headers, err := replyHeaders(fixture)
 		require.NoError(t, err)
 
-		_, _, err = offer.Check(headers, "circuit1")
+		_, err = offer.Check(headers, "circuit1")
 
 		require.ErrorContains(t, err, "expired")
 	})

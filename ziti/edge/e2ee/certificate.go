@@ -36,14 +36,11 @@ const (
 	apiSessionCertificateSegment = "apiSessionCertificate"
 )
 
-// CertificateEndpoint returns the endpoint a certificate names, as identity/<identity id> or
-// router/<router id>, the form the Circuit JWT uses in z_ii and z_ti. The certificate must carry
-// exactly one SPIFFE ID. The trust domain of the SPIFFE ID must be in trustDomains. The path
-// must be one of the paths a network issues: an identity certificate, an API Session
-// Certificate, or a router certificate.
-func CertificateEndpoint(cert *x509.Certificate, trustDomains []string) (string, error) {
+// CertificateSpiffeId returns the SPIFFE ID of a certificate. The certificate must carry exactly
+// one.
+func CertificateSpiffeId(cert *x509.Certificate) (*url.URL, error) {
 	if cert == nil {
-		return "", errors.New("no certificate")
+		return nil, errors.New("no certificate")
 	}
 
 	var spiffeId *url.URL
@@ -52,13 +49,27 @@ func CertificateEndpoint(cert *x509.Certificate, trustDomains []string) (string,
 			continue
 		}
 		if spiffeId != nil {
-			return "", errors.New("the certificate carries more than one SPIFFE ID")
+			return nil, errors.New("the certificate carries more than one SPIFFE ID")
 		}
 		spiffeId = uri
 	}
 
 	if spiffeId == nil {
-		return "", errors.New("the certificate carries no SPIFFE ID")
+		return nil, errors.New("the certificate carries no SPIFFE ID")
+	}
+
+	return spiffeId, nil
+}
+
+// CertificateEndpoint returns the endpoint a certificate names, as identity/<identity id> or
+// router/<router id>, the form the Circuit JWT uses in z_ii and z_ti. The certificate must carry
+// exactly one SPIFFE ID. The trust domain of the SPIFFE ID must be in trustDomains. The path
+// must be one of the paths a network issues: an identity certificate, an API Session
+// Certificate, or a router certificate.
+func CertificateEndpoint(cert *x509.Certificate, trustDomains []string) (string, error) {
+	spiffeId, err := CertificateSpiffeId(cert)
+	if err != nil {
+		return "", err
 	}
 
 	if spiffeId.User != nil || spiffeId.Port() != "" || spiffeId.RawQuery != "" || spiffeId.ForceQuery || spiffeId.Fragment != "" || spiffeId.Opaque != "" {

@@ -300,7 +300,8 @@ func (conn *edgeHostConn) newChildConnection(message *channel.Message, ch edge.S
 		return
 	}
 
-	if err := checkE2EEReply(logger, conn.e2eeOffer, message, circuitId); err != nil {
+	e2eeCircuit, err := checkE2EEReply(logger, conn.e2eeOffer, message, circuitId)
+	if err != nil {
 		reply := edge.NewDialFailedMsg(conn.Id(), err.Error())
 		reply.ReplyTo(message)
 		if err := reply.WithTimeout(5 * time.Second).SendAndWaitForWire(ch.GetControlSender()); err != nil {
@@ -350,7 +351,7 @@ func (conn *edgeHostConn) newChildConnection(message *channel.Message, ch edge.S
 		marker:         marker,
 		circuitId:      circuitId,
 		appData:        message.Headers[edge.AppDataHeader],
-		crypto:         conn.crypto,
+		crypto:         conn.crypto && runsLegacyE2EE(e2eeCircuit),
 		customState:    customState,
 	}
 	edgeCh, err := conn.buildChildConn(params, useXg, message)
@@ -381,7 +382,7 @@ func (conn *edgeHostConn) newChildConnection(message *channel.Message, ch edge.S
 	}
 
 	var txHeader []byte
-	if conn.crypto {
+	if conn.crypto && runsLegacyE2EE(e2eeCircuit) {
 		newConnLogger.Debug("setting up crypto")
 		clientKey := message.Headers[edge.PublicKeyHeader]
 		method, _ := message.GetByteHeader(edge.CryptoMethodHeader)
@@ -404,6 +405,7 @@ func (conn *edgeHostConn) newChildConnection(message *channel.Message, ch edge.S
 		txHeader:             txHeader,
 		routerProvidedConnId: routerProvidedConnId,
 		circuitId:            circuitId,
+		e2eeCircuit:          e2eeCircuit,
 	}
 
 	if conn.manualStart {

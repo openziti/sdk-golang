@@ -33,6 +33,7 @@ import (
 	"github.com/openziti/sdk-golang/v2/secretstream/kx"
 	"github.com/openziti/sdk-golang/v2/xgress"
 	"github.com/openziti/sdk-golang/v2/ziti/edge"
+	"github.com/openziti/sdk-golang/v2/ziti/edge/e2ee"
 	pkgerrors "github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
 )
@@ -351,6 +352,16 @@ func (conn *edgeConnXgress) establishClientCrypto(keypair *kx.KeyPair, peerKey [
 		Debug("crypto established")
 
 	return nil
+}
+
+// establishE2EEClient runs the dialer's side of the E2EE mode of circuit on this conn.
+func (conn *edgeConnXgress) establishE2EEClient(circuit *e2ee.Circuit) error {
+	return conn.establishLibsodiumClient(circuit, conn.writeAdapter, conn.SetReadDeadline)
+}
+
+// establishE2EEServer runs the host's side of the E2EE mode of circuit on this conn.
+func (conn *edgeConnXgress) establishE2EEServer(circuit *e2ee.Circuit) error {
+	return conn.establishLibsodiumServer(circuit, conn.writeAdapter, conn.SetReadDeadline)
 }
 
 // AcceptMessage handles incoming messages for V2 xgress connections.

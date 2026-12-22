@@ -219,7 +219,7 @@ func Test_newE2EENegotiation(t *testing.T) {
 	t.Run("offers the implemented modes the network allows", func(t *testing.T) {
 		settings := &e2eeSettings{controllerCapable: true, allowedModes: []string{"libsodium"}, allowLegacy: false}
 
-		negotiation := newE2EENegotiation(settings, []string{"tls13", "libsodium"}, "service1", "identity1", &tls.Certificate{}, nil)
+		negotiation := newE2EENegotiation(settings, []string{"tls13", "libsodium"}, "service1", "identity1", &tls.Certificate{}, nil, nil)
 
 		require.Equal(t, []string{"libsodium"}, negotiation.SupportedModes)
 		require.False(t, negotiation.AllowLegacy)
@@ -230,7 +230,7 @@ func Test_newE2EENegotiation(t *testing.T) {
 	t.Run("offers no mode without a usable certificate", func(t *testing.T) {
 		settings := &e2eeSettings{controllerCapable: true, allowedModes: []string{"libsodium"}, allowLegacy: true}
 
-		negotiation := newE2EENegotiation(settings, []string{"libsodium"}, "service1", "identity1", nil, nil)
+		negotiation := newE2EENegotiation(settings, []string{"libsodium"}, "service1", "identity1", nil, nil, nil)
 
 		require.Empty(t, negotiation.SupportedModes)
 		require.True(t, negotiation.AllowLegacy)
@@ -239,7 +239,7 @@ func Test_newE2EENegotiation(t *testing.T) {
 	t.Run("returns nothing when the controller lacks the E2EE capability", func(t *testing.T) {
 		settings := &e2eeSettings{allowedModes: []string{"libsodium"}, allowLegacy: true}
 
-		negotiation := newE2EENegotiation(settings, []string{"libsodium"}, "service1", "identity1", &tls.Certificate{}, nil)
+		negotiation := newE2EENegotiation(settings, []string{"libsodium"}, "service1", "identity1", &tls.Certificate{}, nil, nil)
 
 		require.Nil(t, negotiation)
 	})
