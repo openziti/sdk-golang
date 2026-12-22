@@ -22,9 +22,7 @@ import (
 	"testing"
 
 	"github.com/openziti/channel/v5"
-	"github.com/openziti/sdk-golang/v2/pb/edge_client_pb"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/proto"
 )
 
 // TestConnError_IsAndAs locks in the two matching idioms on one error value: errors.Is against
@@ -117,7 +115,6 @@ func TestConnRefusalError_E2eeCodes(t *testing.T) {
 		{"E2eeNoSupportedMode", ErrorCodeE2eeNoSupportedMode, CauseE2eeNoSupportedMode, ErrE2eeNoSupportedMode},
 		{"E2eeInvalidDialNonce", ErrorCodeE2eeInvalidDialNonce, CauseE2eeInvalidDialNonce, ErrE2eeInvalidDialNonce},
 		{"E2eeHeaderTooLarge", ErrorCodeE2eeHeaderTooLarge, CauseE2eeHeaderTooLarge, ErrE2eeHeaderTooLarge},
-		{"E2eeChainTooLarge", ErrorCodeE2eeChainTooLarge, CauseE2eeChainTooLarge, ErrE2eeChainTooLarge},
 	}
 
 	for _, tc := range cases {
@@ -151,9 +148,7 @@ func TestE2eeWireValues(t *testing.T) {
 	req.Equal(int32(3001), E2EEDeterminedModeHeader)
 	req.Equal(int32(3002), E2EECircuitJWTHeader)
 	req.Equal(int32(3003), E2EEDialNonceHeader)
-	req.Equal(int32(3004), E2EEFirstMessagesHeader)
 
-	req.Equal(int32(60808), ContentTypeE2eePeerToken)
 	req.Equal(7, RouterCapabilityE2EE)
 
 	req.Equal(uint32(16), ErrorCodeE2eeNoCommonMode)
@@ -161,41 +156,4 @@ func TestE2eeWireValues(t *testing.T) {
 	req.Equal(uint32(18), ErrorCodeE2eeNoSupportedMode)
 	req.Equal(uint32(19), ErrorCodeE2eeInvalidDialNonce)
 	req.Equal(uint32(20), ErrorCodeE2eeHeaderTooLarge)
-	req.Equal(uint32(21), ErrorCodeE2eeChainTooLarge)
-}
-
-// TestE2EEFirstMessages_RoundTrip checks that a marshalled E2EEFirstMessages keeps each mode's
-// messages in order.
-func TestE2EEFirstMessages_RoundTrip(t *testing.T) {
-	req := require.New(t)
-	hello := &edge_client_pb.E2EEFirstMessages_Message{
-		ContentType: ContentTypeData,
-		Headers:     map[int32][]byte{FlagsHeader: {1, 0, 0, 0}},
-		Body:        []byte("client hello"),
-	}
-	second := &edge_client_pb.E2EEFirstMessages_Message{ContentType: ContentTypeData, Body: []byte("second")}
-	token := &edge_client_pb.E2EEFirstMessages_Message{ContentType: ContentTypeE2eePeerToken, Body: []byte("jwt")}
-	sent := &edge_client_pb.E2EEFirstMessages{
-		Modes: map[string]*edge_client_pb.E2EEFirstMessages_MessageList{
-			"tls13":     {Messages: []*edge_client_pb.E2EEFirstMessages_Message{hello, second}},
-			"libsodium": {Messages: []*edge_client_pb.E2EEFirstMessages_Message{token}},
-		},
-	}
-
-	encoded, err := proto.Marshal(sent)
-	req.NoError(err)
-	received := &edge_client_pb.E2EEFirstMessages{}
-	err = proto.Unmarshal(encoded, received)
-
-	req.NoError(err)
-	req.Len(received.Modes, 2)
-	tls13 := received.Modes["tls13"].Messages
-	req.Len(tls13, 2)
-	req.Equal(ContentTypeData, tls13[0].ContentType)
-	req.Equal([]byte("client hello"), tls13[0].Body)
-	req.Equal([]byte{1, 0, 0, 0}, tls13[0].Headers[FlagsHeader])
-	req.Equal([]byte("second"), tls13[1].Body)
-	libsodium := received.Modes["libsodium"].Messages
-	req.Len(libsodium, 1)
-	req.Equal(ContentTypeE2eePeerToken, libsodium[0].ContentType)
 }

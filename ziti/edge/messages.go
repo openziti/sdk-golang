@@ -89,9 +89,6 @@ const (
 
 	ContentTypeConnectV2    = int32(edge_client_pb.ContentType_ConnectV2Type)
 	ContentTypeRouteCircuit = int32(edge_client_pb.ContentType_RouteCircuitType)
-
-	// ContentTypeE2eePeerToken carries one endpoint's peer-signed JWT for the libsodium E2EE mode.
-	ContentTypeE2eePeerToken = int32(edge_client_pb.ContentType_E2eePeerToken)
 )
 
 const (
@@ -162,9 +159,6 @@ const (
 	E2EECircuitJWTHeader = int32(edge_client_pb.HeaderId_E2EECircuitJWTHeader)
 	// E2EEDialNonceHeader carries the dial nonce. Sent on Connect.
 	E2EEDialNonceHeader = int32(edge_client_pb.HeaderId_E2EEDialNonceHeader)
-	// E2EEFirstMessagesHeader carries a marshalled edge_client_pb.E2EEFirstMessages. Sent on
-	// Connect.
-	E2EEFirstMessagesHeader = int32(edge_client_pb.HeaderId_E2EEFirstMessagesHeader)
 
 	// E2EEPeerDataHeaderMin and E2EEPeerDataHeaderMax bound the header ids an SDK can use for
 	// peer data that edge routers and controllers relay without reading.
@@ -193,7 +187,6 @@ const (
 	ErrorCodeE2eeNoSupportedMode         = uint32(edge_client_pb.Error_E2eeNoSupportedMode)
 	ErrorCodeE2eeInvalidDialNonce        = uint32(edge_client_pb.Error_E2eeInvalidDialNonce)
 	ErrorCodeE2eeHeaderTooLarge          = uint32(edge_client_pb.Error_E2eeHeaderTooLarge)
-	ErrorCodeE2eeChainTooLarge           = uint32(edge_client_pb.Error_E2eeChainTooLarge)
 )
 
 type RetryHint byte
@@ -279,7 +272,7 @@ const (
 	RouterCapabilityBindSuccess = int(edge_client_pb.RouterCapability_BindSuccess)
 
 	// RouterCapabilityE2EE indicates the router implements E2EE: it relays the E2EE header
-	// range, checks the Circuit JWT, and sends the first messages of a dial.
+	// range, enforces its size limits, and checks the Circuit JWT.
 	RouterCapabilityE2EE = int(edge_client_pb.RouterCapability_E2EE)
 )
 
