@@ -29,6 +29,15 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+const (
+	// retransmitTick is how often run checks for payloads to resend.
+	retransmitTick = 100 * time.Millisecond
+
+	// maxDroppableResendShift caps txPayload.droppableResends, and so how many times its
+	// resend wait doubles, for when RetxMaxMs doesn't cap the wait first.
+	maxDroppableResendShift = 10
+)
+
 // Note: if altering this struct, be sure to account for 64 bit alignment on 32 bit arm arch
 // https://pkg.go.dev/sync/atomic#pkg-note-BUG
 // https://github.com/golang/go/issues/36606
@@ -48,6 +57,7 @@ type LinkSendBuffer struct {
 	successfulAcks        uint32
 	duplicateAcks         uint32
 	retransmits           uint32
+	maxAckedSequence      int32
 	closeNotify           chan struct{}
 	closed                atomic.Bool
 	blockedByLocalWindow  bool
@@ -67,9 +77,12 @@ type txPayload struct {
 	age        int64
 	payload    *Payload
 	retxQueued int32
-	x          *Xgress
-	next       *txPayload
-	prev       *txPayload
+	// droppableResends counts resends made while the receiver would drop this payload. Only
+	// run's goroutine touches it.
+	droppableResends uint8
+	x                *Xgress
+	next             *txPayload
+	prev             *txPayload
 }
 
 func (self *txPayload) markSent() {
@@ -118,6 +131,7 @@ func NewLinkSendBuffer(x *Xgress) *LinkSendBuffer {
 		windowsSize:       x.Options.TxPortalStartSize,
 		retxThreshold:     x.Options.RetxStartMs,
 		retxScale:         x.Options.RetxScale,
+		maxAckedSequence:  -1,
 		inspectRequests:   make(chan *sendBufferInspectEvent, 1),
 		runExited:         make(chan struct{}),
 	}
@@ -190,11 +204,16 @@ func (buffer *LinkSendBuffer) IsClosed() bool {
 	return buffer.closed.Load()
 }
 
+// isBlocked reports whether new payloads must wait: when unacked bytes exceed the send window,
+// or when the receiver's last reported buffer size plus unacked bytes exceeds TxPortalMaxSize.
+// It updates the blocked flags and their metrics as it goes.
 func (buffer *LinkSendBuffer) isBlocked() bool {
 	wasBlocked := buffer.blockedByLocalWindow || buffer.blockedByRemoteWindow
 	blocked := false
 
-	if buffer.x.Options.TxPortalMaxSize < buffer.linkRecvBufferSize {
+	// uint64 because an ack without a buffer size reports math.MaxUint32.
+	remoteCommitted := uint64(buffer.linkRecvBufferSize) + uint64(buffer.linkSendBufferSize)
+	if uint64(buffer.x.Options.TxPortalMaxSize) < remoteCommitted {
 		blocked = true
 		if !buffer.blockedByRemoteWindow {
 			buffer.blockedByRemoteWindow = true
@@ -228,6 +247,13 @@ func (buffer *LinkSendBuffer) isBlocked() bool {
 	return blocked
 }
 
+// acceptingPayloads reports whether run may take a new payload: when it isn't blocked, while
+// closing, or while nothing is unacked. The last keeps one payload out while blocked, so its ack
+// brings a current buffer size.
+func (buffer *LinkSendBuffer) acceptingPayloads() bool {
+	return !buffer.isBlocked() || buffer.closeWhenEmpty.Load() || buffer.linkSendBufferSize == 0
+}
+
 func (buffer *LinkSendBuffer) run() {
 	log := pfxlog.ContextLogger(buffer.x.Label())
 	// Registered first so it runs last: once this closes, no goroutine mutates the
@@ -240,7 +266,7 @@ func (buffer *LinkSendBuffer) run() {
 
 	var buffered chan *txPayload
 
-	retransmitTicker := time.NewTicker(100 * time.Millisecond)
+	retransmitTicker := time.NewTicker(retransmitTick)
 	defer retransmitTicker.Stop()
 
 	for {
@@ -254,9 +280,7 @@ func (buffer *LinkSendBuffer) run() {
 		default:
 		}
 
-		// don't block when we're closing, since the only thing that should still be coming in is end-of-circuit
-		// if we're blocked, but empty, let one payload in to reduce the chances of a stall
-		if buffer.isBlocked() && !buffer.closeWhenEmpty.Load() && buffer.linkSendBufferSize != 0 {
+		if !buffer.acceptingPayloads() {
 			buffered = nil
 		} else {
 			buffered = buffer.newlyBuffered
@@ -269,6 +293,9 @@ func (buffer *LinkSendBuffer) run() {
 				buffer.metrics().SendPayloadBuffered(int64(payloadSize))
 				log.Tracef("buffering payload %v with size %v. payload buffer size: %v",
 					txPayload.payload.Sequence, len(txPayload.payload.Data), buffer.linkSendBufferSize)
+				if !buffer.acceptingPayloads() {
+					buffered = nil
+				}
 			case <-buffer.closeNotify:
 				buffer.cleanupMetrics()
 				return
@@ -347,6 +374,7 @@ func (buffer *LinkSendBuffer) receiveAcknowledgement(ack *Acknowledgement) {
 	log := pfxlog.ContextLogger(buffer.x.Label()).WithFields(ack.GetLoggerFields())
 
 	for _, sequence := range ack.Sequence {
+		buffer.maxAckedSequence = max(buffer.maxAckedSequence, sequence)
 		if txPayload, found := buffer.buffer[sequence]; found {
 			txPayload.markAcked()
 
@@ -414,7 +442,14 @@ func (buffer *LinkSendBuffer) retransmit() {
 		var rtxList []*txPayload
 		for _, v := range buffer.buffer {
 			age := v.getAge()
-			if age != math.MaxInt64 && v.isRetransmittable() && uint32(now-age) >= buffer.retxThreshold {
+			if age == math.MaxInt64 || !v.isRetransmittable() {
+				continue
+			}
+			threshold := buffer.retxThreshold
+			if buffer.droppable(v) {
+				threshold = buffer.droppableResendThreshold(v)
+			}
+			if uint32(now-age) >= threshold {
 				rtxList = append(rtxList, v)
 			}
 		}
@@ -427,11 +462,19 @@ func (buffer *LinkSendBuffer) retransmit() {
 			v.markQueued()
 			buffer.retransmitPush(v)
 			retransmitted++
-			buffer.retransmits++
-			if buffer.retransmits >= buffer.x.Options.TxPortalRetxThresh {
-				buffer.accumulator = 0
-				buffer.retransmits = 0
-				buffer.scale(buffer.x.Options.TxPortalRetxScale)
+			if buffer.droppable(v) {
+				// A full receiver drops this however clear the path is, so the resend says
+				// nothing about congestion and doesn't shrink the window.
+				if v.droppableResends < maxDroppableResendShift {
+					v.droppableResends++
+				}
+			} else {
+				buffer.retransmits++
+				if buffer.retransmits >= buffer.x.Options.TxPortalRetxThresh {
+					buffer.accumulator = 0
+					buffer.retransmits = 0
+					buffer.scale(buffer.x.Options.TxPortalRetxScale)
+				}
 			}
 		}
 
@@ -440,6 +483,24 @@ func (buffer *LinkSendBuffer) retransmit() {
 		}
 		buffer.lastRetransmitTime = now
 	}
+}
+
+// droppable reports whether the receiver, as of its last ack, would drop p. A receiver over its
+// buffer limit drops any payload newer than every one it has accepted, and accepts the rest.
+func (buffer *LinkSendBuffer) droppable(p *txPayload) bool {
+	return buffer.linkRecvBufferSize > buffer.x.Options.TxPortalMaxSize &&
+		p.payload.Sequence > buffer.maxAckedSequence
+}
+
+// droppableResendThreshold returns how many milliseconds a droppable p waits before its next
+// resend: the larger of retxThreshold and retransmitTick, doubled for each droppable resend p
+// has had, capped at RetxMaxMs when that is set.
+func (buffer *LinkSendBuffer) droppableResendThreshold(p *txPayload) uint32 {
+	threshold := max(uint64(buffer.retxThreshold), uint64(retransmitTick.Milliseconds())) << p.droppableResends
+	if maxMs := uint64(buffer.x.Options.RetxMaxMs); maxMs > 0 {
+		threshold = min(threshold, maxMs)
+	}
+	return uint32(min(threshold, math.MaxUint32))
 }
 
 // retransmitPush adds a payload to the retransmit list and notifies the sender goroutine.
