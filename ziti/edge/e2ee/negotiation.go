@@ -19,6 +19,7 @@ package e2ee
 import (
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -30,8 +31,17 @@ import (
 	"github.com/openziti/sdk-golang/v2/pb/edge_client_pb"
 )
 
-// ModeLegacy is the mode name a controller reports for a circuit that runs Legacy E2EE.
-const ModeLegacy = "legacy"
+const (
+	// ModeLegacy is the mode name a controller reports for a circuit that runs Legacy E2EE.
+	ModeLegacy = "legacy"
+
+	// ModeLibsodium is the name of the libsodium mode.
+	ModeLibsodium = "libsodium"
+
+	// DefaultHandshakeTimeout is how long an endpoint waits for its peer during the handshake
+	// of a mode when its Negotiation sets no timeout.
+	DefaultHandshakeTimeout = 10 * time.Second
+)
 
 const (
 	supportedModesHeader = int32(edge_client_pb.HeaderId_E2EESupportedModesHeader)
@@ -64,6 +74,16 @@ type Negotiation struct {
 
 	// Certificate is the certificate the endpoint presents to its peer.
 	Certificate *tls.Certificate
+
+	// Roots holds the network's root certificates, which the peer's certificate must chain to.
+	Roots *x509.CertPool
+
+	// TrustDomains holds the network's SPIFFE trust domains.
+	TrustDomains []string
+
+	// HandshakeTimeout is how long the endpoint waits for its peer during the handshake of a
+	// mode. Zero means DefaultHandshakeTimeout.
+	HandshakeTimeout time.Duration
 
 	// Keyfunc returns the controller key a Circuit JWT names.
 	Keyfunc jwt.Keyfunc
@@ -151,35 +171,30 @@ func (self *Offer) ApplyTo(headers map[int32][]byte) {
 }
 
 // Check reads the determined mode and the Circuit JWT from the headers of a StateConnected, for
-// a dialer, or a Dial, for a host, and verifies the Circuit JWT for the circuit. It returns the
-// mode and the claims of the Circuit JWT. For an Offer that sent no modes it returns ModeLegacy
-// and no claims.
-func (self *Offer) Check(headers map[int32][]byte, circuitId string) (string, *CircuitClaims, error) {
+// a dialer, or a Dial, for a host, and verifies the Circuit JWT for the circuit. For an Offer
+// that sent no modes it returns a Circuit with ModeLegacy and no claims. A failure is an Error
+// named PeerNotAuthorized.
+func (self *Offer) Check(headers map[int32][]byte, circuitId string) (*Circuit, error) {
 	if len(self.modes) == 0 {
-		return ModeLegacy, nil, nil
+		return &Circuit{offer: self, Id: circuitId, Mode: ModeLegacy}, nil
 	}
 
 	token := string(headers[circuitJwtHeader])
 	if token == "" {
-		return "", nil, errors.New("the edge router returned no Circuit JWT")
+		return nil, NewError(PeerNotAuthorized, errors.New("the edge router returned no Circuit JWT"))
 	}
 
 	mode := string(headers[determinedModeHeader])
 	if mode == "" {
-		return "", nil, errors.New("the edge router returned no E2EE mode")
+		return nil, NewError(PeerNotAuthorized, errors.New("the edge router returned no E2EE mode"))
 	}
 
 	if mode == ModeLegacy {
 		if !self.negotiation.AllowLegacy {
-			return "", nil, errors.New("the edge router returned the legacy mode and the network does not allow Legacy E2EE")
+			return nil, NewError(PeerNotAuthorized, errors.New("the edge router returned the legacy mode and the network does not allow Legacy E2EE"))
 		}
 	} else if !slices.Contains(self.modes, mode) {
-		return "", nil, fmt.Errorf("the edge router returned mode %q, which was not offered", mode)
-	}
-
-	now := time.Now
-	if self.negotiation.Now != nil {
-		now = self.negotiation.Now
+		return nil, newErrorf(PeerNotAuthorized, "the edge router returned mode %q, which was not offered", mode)
 	}
 
 	claims, err := VerifyCircuitJwt(token, self.negotiation.Keyfunc, &CircuitJwtCheck{
@@ -189,11 +204,104 @@ func (self *Offer) Check(headers map[int32][]byte, circuitId string) (string, *C
 		ServiceId: self.negotiation.ServiceId,
 		Mode:      mode,
 		DialNonce: self.dialNonce,
-		Now:       now(),
+		Now:       self.negotiation.now(),
 	})
 	if err != nil {
-		return "", nil, err
+		return nil, NewError(PeerNotAuthorized, err)
 	}
 
-	return mode, claims, nil
+	return &Circuit{offer: self, Id: circuitId, Mode: mode, Claims: claims}, nil
+}
+
+func (self *Negotiation) now() time.Time {
+	if self.Now != nil {
+		return self.Now()
+	}
+	return time.Now()
+}
+
+// Circuit is a circuit whose E2EE mode and Circuit JWT an endpoint has checked against its Offer.
+type Circuit struct {
+	offer *Offer
+
+	// Id is the id of the circuit.
+	Id string
+
+	// Mode is the E2EE mode the controller picked for the circuit.
+	Mode string
+
+	// Claims are the claims of the Circuit JWT. Nil when the Offer sent no modes.
+	Claims *CircuitClaims
+}
+
+// HandshakeTimeout returns how long the endpoint waits for its peer during the handshake of the
+// circuit's mode.
+func (self *Circuit) HandshakeTimeout() time.Duration {
+	if self.offer.negotiation.HandshakeTimeout > 0 {
+		return self.offer.negotiation.HandshakeTimeout
+	}
+	return DefaultHandshakeTimeout
+}
+
+// SignPeerJwt returns the peer-signed JWT this endpoint sends on the circuit. publicKey is the
+// endpoint's X25519 public key. peerPublicKey is the dialer's, which only a host passes.
+func (self *Circuit) SignPeerJwt(publicKey []byte, peerPublicKey []byte) (string, error) {
+	if self.Claims == nil {
+		return "", NewError(PeerNotAuthorized, errors.New("the circuit has no Circuit JWT"))
+	}
+
+	negotiation := self.offer.negotiation
+
+	return SignPeerJwt(negotiation.Certificate, &PeerJwt{
+		Role:          self.offer.role,
+		Endpoint:      negotiation.Endpoint,
+		Peer:          self.Claims.Peer(self.offer.role),
+		Mode:          self.Mode,
+		PublicKey:     publicKey,
+		PeerPublicKey: peerPublicKey,
+		DialNonce:     self.Claims.DialNonce,
+		CircuitId:     self.Id,
+		ServiceId:     self.Claims.ServiceId,
+		Now:           negotiation.now(),
+	})
+}
+
+// VerifyPeerJwt verifies the peer-signed JWT the peer sent on the circuit against the Circuit
+// JWT, and that the Circuit JWT has not expired. publicKey is the X25519 public key this endpoint
+// sent, which only a dialer passes. It returns the claims of the peer-signed JWT.
+func (self *Circuit) VerifyPeerJwt(token string, publicKey []byte) (*PeerClaims, error) {
+	if self.Claims == nil {
+		return nil, NewError(PeerNotAuthorized, errors.New("the circuit has no Circuit JWT"))
+	}
+
+	negotiation := self.offer.negotiation
+	now := negotiation.now()
+
+	peerRole := RoleHost
+	if self.offer.role == RoleHost {
+		peerRole = RoleDialer
+	}
+
+	claims, err := VerifyPeerJwt(token, &PeerJwtCheck{
+		Roots:        negotiation.Roots,
+		TrustDomains: negotiation.TrustDomains,
+		Role:         peerRole,
+		Peer:         self.Claims.Peer(self.offer.role),
+		Endpoint:     negotiation.Endpoint,
+		Mode:         self.Mode,
+		CircuitId:    self.Id,
+		ServiceId:    self.Claims.ServiceId,
+		DialNonce:    self.Claims.DialNonce,
+		PublicKey:    publicKey,
+		Now:          now,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if self.Claims.ExpiresAt == nil || !self.Claims.ExpiresAt.After(now) {
+		return nil, NewError(PeerNotAuthorized, errors.New("the Circuit JWT expired before the peer was verified"))
+	}
+
+	return claims, nil
 }
