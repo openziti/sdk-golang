@@ -34,6 +34,7 @@ import (
 	"github.com/openziti/sdk-golang/v2/inspect"
 	"github.com/openziti/sdk-golang/v2/secretstream/kx"
 	"github.com/openziti/sdk-golang/v2/xgress"
+	"github.com/openziti/sdk-golang/v2/ziti/edge/e2ee"
 )
 
 const (
@@ -319,6 +320,9 @@ type DialOptions struct {
 	// ForceConnectV1 skips the ConnectV2 path even if the router advertises support.
 	// Intended as an escape hatch; normal callers should leave this false.
 	ForceConnectV1 bool
+	// E2EE holds what the dial offers for the E2EE mode of its circuit. Nil offers no mode and
+	// the circuit runs Legacy E2EE.
+	E2EE *e2ee.Negotiation
 }
 
 func (d DialOptions) GetConnectTimeout() time.Duration {
@@ -344,6 +348,9 @@ type ListenOptions struct {
 	KeyPair                 *kx.KeyPair
 	// EventHandler receives listener lifecycle notifications. If nil, events are discarded.
 	EventHandler ListenerEventHandler
+	// E2EE holds what the bind offers for the E2EE mode of its circuits. Nil offers no mode and
+	// the circuits run Legacy E2EE.
+	E2EE *e2ee.Negotiation
 }
 
 func (options *ListenOptions) GetConnectTimeout() time.Duration {

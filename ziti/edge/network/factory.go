@@ -29,6 +29,7 @@ import (
 	"github.com/openziti/sdk-golang/v2/secretstream/kx"
 	"github.com/openziti/sdk-golang/v2/xgress"
 	"github.com/openziti/sdk-golang/v2/ziti/edge"
+	"github.com/openziti/sdk-golang/v2/ziti/edge/e2ee"
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
 )
@@ -186,11 +187,12 @@ func (conn *routerConn) BindChannel(binding channel.Binding) error {
 	return nil
 }
 
-// maybeKeyPair returns a fresh key pair if the service requires encryption,
-// or nil otherwise. A key-generation error is logged but not fatal — the
-// connection proceeds unencrypted, matching the prior behavior.
-func maybeKeyPair(service *rest_model.ServiceDetail) (*kx.KeyPair, bool) {
-	if !*service.EncryptionRequired {
+// maybeKeyPair returns a fresh key pair if the service requires encryption and
+// the dial sends its Legacy E2EE public key, or nil otherwise. A key-generation
+// error is logged but not fatal — the connection proceeds unencrypted, matching
+// the prior behavior.
+func maybeKeyPair(service *rest_model.ServiceDetail, offer *e2ee.Offer) (*kx.KeyPair, bool) {
+	if !*service.EncryptionRequired || !sendsLegacyKey(offer) {
 		return nil, false
 	}
 	keyPair, err := kx.NewKeyPair()
@@ -328,9 +330,14 @@ func (conn *routerConn) SupportsConnectV2() bool {
 // authorizes locally via RDM, so no service session token is required. The
 // resulting connection always uses xgress flow control.
 func (conn *routerConn) ConnectV2(ctx context.Context, service *rest_model.ServiceDetail, options *edge.DialOptions, envF func() xgress.Env) (edge.Conn, error) {
+	offer, err := conn.newE2EEOffer(options.E2EE, e2ee.RoleDialer, service)
+	if err != nil {
+		return nil, err
+	}
+
 	connId := conn.mux.GetNextId()
 	marker := newMarker()
-	keyPair, crypto := maybeKeyPair(service)
+	keyPair, crypto := maybeKeyPair(service, offer)
 
 	ec := &edgeConnXgress{
 		edgeConnBase: edgeConnBase{
@@ -359,6 +366,7 @@ func (conn *routerConn) ConnectV2(ctx context.Context, service *rest_model.Servi
 	// so the router picks the xgEdgeForwarder handler and returns xgress headers.
 	connectRequest.PutBoolHeader(edge.UseXgressToSdkHeader, true)
 	connectRequest.PutStringHeader(edge.ConnectionMarkerHeader, marker)
+	applyE2EEOffer(offer, connectRequest)
 
 	// Register a buffering sink before the dial goes out: the hosting side may
 	// send (e.g. its e2e crypto header) the moment the circuit is established,
@@ -405,6 +413,11 @@ func (conn *routerConn) ConnectV2(ctx context.Context, service *rest_model.Servi
 	// arrives once CircuitStart releases terminator data has somewhere to land.
 	ec.start()
 
+	if err := checkE2EEReply(logger, offer, replyMsg, circuitId); err != nil {
+		_ = ec.Close()
+		return nil, err
+	}
+
 	if crypto {
 		if err := establishClientCryptoFromReply(logger, replyMsg, keyPair, ec.establishClientCrypto); err != nil {
 			_ = ec.Close()
@@ -420,9 +433,14 @@ func (conn *routerConn) ConnectV2(ctx context.Context, service *rest_model.Servi
 // reply, the resulting connection runs in either legacy or xgress flow-control
 // mode.
 func (conn *routerConn) Connect(ctx context.Context, service *rest_model.ServiceDetail, session *rest_model.SessionDetail, options *edge.DialOptions, envF func() xgress.Env) (edge.Conn, error) {
+	offer, err := conn.newE2EEOffer(options.E2EE, e2ee.RoleDialer, service)
+	if err != nil {
+		return nil, err
+	}
+
 	connId := conn.mux.GetNextId()
 	marker := newMarker()
-	keyPair, crypto := maybeKeyPair(service)
+	keyPair, crypto := maybeKeyPair(service, offer)
 
 	logger := pfxlog.Logger().
 		WithField("marker", marker).
@@ -436,6 +454,7 @@ func (conn *routerConn) Connect(ctx context.Context, service *rest_model.Service
 	connectRequest := edge.NewConnectMsg(connId, *session.Token, pub, options)
 	connectRequest.PutStringHeader(edge.ConnectionMarkerHeader, marker)
 	connectRequest.PutBoolHeader(edge.UseXgressToSdkHeader, options.SdkFlowControl)
+	applyE2EEOffer(offer, connectRequest)
 
 	// Register a buffering sink before the dial goes out: the hosting side may
 	// send (e.g. its e2e crypto header) the moment the circuit is established,
@@ -467,14 +486,14 @@ func (conn *routerConn) Connect(ctx context.Context, service *rest_model.Service
 
 	useXg, _ := replyMsg.GetBoolHeader(edge.UseXgressToSdkHeader)
 	if useXg {
-		return conn.buildV1XgressConn(logger, replyMsg, pending, connId, marker, circuitId, keyPair, crypto, envF, *service.Name)
+		return conn.buildV1XgressConn(logger, replyMsg, pending, connId, marker, circuitId, keyPair, crypto, offer, envF, *service.Name)
 	}
 
 	if defaultConnections := conn.ch.GetChannel().GetUnderlayCountsByType()[edge.ChannelTypeDefault]; defaultConnections > 1 {
 		conn.mux.RemoveByConnId(connId)
 		return nil, errors.New("edge connections must use sdk flow control when using multiple default connections")
 	}
-	return conn.buildV1LegacyConn(logger, replyMsg, pending, connId, marker, circuitId, keyPair, crypto, *service.Name)
+	return conn.buildV1LegacyConn(logger, replyMsg, pending, connId, marker, circuitId, keyPair, crypto, offer, *service.Name)
 }
 
 // buildV1XgressConn constructs an xgress-mode connection for a V1 dial reply,
@@ -488,6 +507,7 @@ func (conn *routerConn) buildV1XgressConn(
 	circuitId string,
 	keyPair *kx.KeyPair,
 	crypto bool,
+	offer *e2ee.Offer,
 	envF func() xgress.Env,
 	serviceName string,
 ) (edge.Conn, error) {
@@ -517,6 +537,11 @@ func (conn *routerConn) buildV1XgressConn(
 	// Start the xgress only after the sink is registered (see C1).
 	ec.start()
 
+	if err := checkE2EEReply(logger, offer, replyMsg, circuitId); err != nil {
+		_ = ec.Close()
+		return nil, err
+	}
+
 	if crypto {
 		if err := establishClientCryptoFromReply(logger, replyMsg, keyPair, ec.establishClientCrypto); err != nil {
 			_ = ec.Close()
@@ -539,6 +564,7 @@ func (conn *routerConn) buildV1LegacyConn(
 	circuitId string,
 	keyPair *kx.KeyPair,
 	crypto bool,
+	offer *e2ee.Offer,
 	serviceName string,
 ) (edge.Conn, error) {
 	closeNotify := make(chan struct{})
@@ -563,6 +589,11 @@ func (conn *routerConn) buildV1LegacyConn(
 		pfxlog.Logger().Warnf("error adding message sink %s[%d]: %v", serviceName, connId, err)
 	}
 
+	if err := checkE2EEReply(logger, offer, replyMsg, circuitId); err != nil {
+		_ = ec.Close()
+		return nil, err
+	}
+
 	if crypto {
 		if err := establishClientCryptoFromReply(logger, replyMsg, keyPair, ec.establishClientCrypto); err != nil {
 			_ = ec.Close()
@@ -575,7 +606,13 @@ func (conn *routerConn) buildV1LegacyConn(
 }
 
 func (conn *routerConn) Listen(service *rest_model.ServiceDetail, session *rest_model.SessionDetail, options *edge.ListenOptions, envF func() xgress.Env) (edge.RouterHostConn, error) {
+	offer, err := conn.newE2EEOffer(options.E2EE, e2ee.RoleHost, service)
+	if err != nil {
+		return nil, err
+	}
+
 	ec := conn.NewListenConn(service, session, options, envF)
+	ec.e2eeOffer = offer
 
 	log := pfxlog.Logger().
 		WithField("connId", ec.Id()).

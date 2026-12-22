@@ -110,7 +110,7 @@ func Test_LegacyConn_ReadQueueSizeComesFromRouterConnOptions(t *testing.T) {
 			pending := newPendingMsgSink(rc.mux.GetNextId())
 			req.NoError(rc.mux.Add(pending))
 			replyMsg := channel.NewMessage(edge.ContentTypeStateConnected, nil)
-			dialed, err := rc.buildV1LegacyConn(pfxlog.Logger().Entry, replyMsg, pending, pending.Id(), "marker", "circuit", nil, false, "svc")
+			dialed, err := rc.buildV1LegacyConn(pfxlog.Logger().Entry, replyMsg, pending, pending.Id(), "marker", "circuit", nil, false, nil, "svc")
 			req.NoError(err)
 			req.Equal(tc.expected, dialed.(*edgeConnLegacy).readQ.MaxSize())
 

@@ -288,6 +288,8 @@ type ContextImpl struct {
 	identityCachedAt time.Time
 
 	listenerManagers cmap.ConcurrentMap[string, *listenerManager]
+
+	e2ee e2eeState
 }
 
 func (context *ContextImpl) GetActiveDialServices() []*rest_model.ServiceDetail {
@@ -1918,9 +1920,15 @@ func (context *ContextImpl) dialService(ctx gocontext.Context, service *rest_mod
 		if conn != nil {
 			evt.CircuitId = conn.GetCircuitId()
 		}
+		if isE2EESettingsDenial(err) {
+			context.e2ee.forgetSettings()
+		}
 		context.Emit(EventDial, evt)
 		return conn, err
 	}
+
+	options.E2EE = context.e2eeNegotiation(service)
+	preferE2EE := options.E2EE != nil && len(options.E2EE.SupportedModes) > 0
 
 	ers, err := context.getOrFetchServiceEdgeRoutersForDial(ctx, service, userOptions)
 	if err != nil {
@@ -1931,7 +1939,7 @@ func (context *ContextImpl) dialService(ctx gocontext.Context, service *rest_mod
 		return context.fetchServiceEdgeRoutersForDial(ctx, service, userOptions)
 	}
 
-	edgeConnFactory, err := context.getEdgeRouterConn(ctx, ers, refresh, options)
+	edgeConnFactory, err := context.getEdgeRouterConn(ctx, ers, refresh, preferE2EE)
 	if err != nil {
 		return emit(nil, err)
 	}
@@ -2034,8 +2042,9 @@ func (context *ContextImpl) listenSession(service *rest_model.ServiceDetail, opt
 
 // getEdgeRouterConn picks the best router connection for a dial from the supplied ER list.
 // If the list is empty, refresh() is called once to try to obtain a non-empty list (e.g. for
-// a newly-created session). Returns an error if no ER can be reached before ctx expires.
-func (context *ContextImpl) getEdgeRouterConn(ctx gocontext.Context, ers []*rest_model.SessionEdgeRouter, refresh func() ([]*rest_model.SessionEdgeRouter, error), options edge.ConnOptions) (edge.RouterConn, error) {
+// a newly-created session). Returns an error if no ER can be reached before ctx expires. With
+// preferE2EE, a connected router that implements E2EE is picked over one that does not.
+func (context *ContextImpl) getEdgeRouterConn(ctx gocontext.Context, ers []*rest_model.SessionEdgeRouter, refresh func() ([]*rest_model.SessionEdgeRouter, error), preferE2EE bool) (edge.RouterConn, error) {
 	logger := pfxlog.Logger()
 
 	if len(ers) == 0 {
@@ -2055,6 +2064,8 @@ func (context *ContextImpl) getEdgeRouterConn(ctx gocontext.Context, ers []*rest
 	// go through connected routers first
 	bestLatency := time.Duration(math.MaxInt64)
 	var bestER edge.RouterConn
+	bestE2EELatency := time.Duration(math.MaxInt64)
+	var bestE2EEER edge.RouterConn
 	var unconnected []*rest_model.SessionEdgeRouter
 	for _, edgeRouter := range ers {
 		for _, addr := range edgeRouter.SupportedProtocols {
@@ -2064,10 +2075,19 @@ func (context *ContextImpl) getEdgeRouterConn(ctx gocontext.Context, ers []*rest
 					bestLatency = time.Duration(int64(h.Mean()))
 					bestER = er
 				}
+				if er.IsRouterCapable(edge.RouterCapabilityE2EE) && h.Mean() < float64(bestE2EELatency) {
+					bestE2EELatency = time.Duration(int64(h.Mean()))
+					bestE2EEER = er
+				}
 			} else {
 				unconnected = append(unconnected, edgeRouter)
 			}
 		}
+	}
+
+	if preferE2EE && bestE2EEER != nil {
+		bestER = bestE2EEER
+		bestLatency = bestE2EELatency
 	}
 
 	var ch chan *edgeRouterConnResult
@@ -2928,7 +2948,11 @@ func (mgr *listenerManager) createListener(routerConnection edge.RouterConn, ses
 	svc := mgr.listener.GetService()
 	options := *mgr.options
 	options.Cost, options.Precedence = mgr.listener.GetCostAndPrecedence()
+	options.E2EE = mgr.context.e2eeNegotiation(svc)
 	listener, err := routerConnection.Listen(svc, session, &options, mgr.context.getXgressEnv)
+	if isE2EESettingsDenial(err) {
+		mgr.context.e2ee.forgetSettings()
+	}
 	elapsed := time.Since(start)
 	if err == nil {
 		logger = logger.WithField("connId", listener.Id())
@@ -3194,6 +3218,7 @@ type listenerNotRetriableEvent struct{}
 func (event *listenerNotRetriableEvent) handle(mgr *listenerManager) {
 	log := pfxlog.Logger().WithField("service", stringz.OrEmpty(mgr.service.Name))
 	log.Info("router indicated unfixable hosting error, closing listener")
+	mgr.context.e2ee.forgetSettings()
 	if err := mgr.listener.Close(); err != nil {
 		log.WithError(err).Error("failed to close listener")
 	}
