@@ -207,6 +207,7 @@ func (conn *edgeConnLegacy) Read(p []byte) (int, error) {
 
 func (conn *edgeConnLegacy) Close() error {
 	pfxlog.Logger().WithField("connId", strconv.Itoa(int(conn.Id()))).WithField("circuitId", conn.circuitId).Debug("closing edge conn")
+	conn.closeTls13()
 	conn.close(true)
 	return nil
 }
@@ -359,11 +360,17 @@ func (conn *edgeConnLegacy) establishClientCrypto(keypair *kx.KeyPair, peerKey [
 
 // establishE2EEClient runs the dialer's side of the E2EE mode of circuit on this conn.
 func (conn *edgeConnLegacy) establishE2EEClient(circuit *e2ee.Circuit) error {
+	if circuit.Mode == e2ee.ModeTls13 {
+		return conn.establishTls13(circuit, &conn.msgCh, conn.SetReadDeadline, conn.SetWriteDeadline)
+	}
 	return conn.establishLibsodiumClient(circuit, &conn.msgCh, conn.SetReadDeadline)
 }
 
 // establishE2EEServer runs the host's side of the E2EE mode of circuit on this conn.
 func (conn *edgeConnLegacy) establishE2EEServer(circuit *e2ee.Circuit) error {
+	if circuit.Mode == e2ee.ModeTls13 {
+		return conn.establishTls13(circuit, &conn.msgCh, conn.SetReadDeadline, conn.SetWriteDeadline)
+	}
 	return conn.establishLibsodiumServer(circuit, &conn.msgCh, conn.SetReadDeadline)
 }
 

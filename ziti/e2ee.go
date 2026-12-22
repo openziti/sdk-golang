@@ -224,7 +224,7 @@ func readKeySetDocument(client *http.Client, keySetUrl string) ([]byte, error) {
 }
 
 // implementedE2EEModes holds the E2EE modes this SDK implements.
-var implementedE2EEModes = []string{e2ee.ModeLibsodium}
+var implementedE2EEModes = []string{e2ee.ModeTls13, e2ee.ModeLibsodium}
 
 // e2eeState holds what a context keeps between dials and binds to negotiate E2EE: the E2EE
 // settings of the network and the controller key set.

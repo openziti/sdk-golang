@@ -88,7 +88,7 @@ func checkE2EEReply(logger *logrus.Entry, offer *e2ee.Offer, msg *channel.Messag
 
 	logger.WithField("e2eeMode", circuit.Mode).Info("E2EE mode selected")
 
-	if circuit.Mode != e2ee.ModeLegacy && circuit.Mode != e2ee.ModeLibsodium {
+	if circuit.Mode != e2ee.ModeLegacy && circuit.Mode != e2ee.ModeLibsodium && circuit.Mode != e2ee.ModeTls13 {
 		return nil, fmt.Errorf("E2EE mode %q is not implemented", circuit.Mode)
 	}
 

@@ -101,6 +101,7 @@ type edgeConnBase struct {
 	keyPair               *kx.KeyPair
 	sender                secretstream.Encryptor
 	chunkReader           *edgeChunkReader
+	tls                   *tls13Stream
 	appData               []byte
 	sync.Mutex
 	data atomic.Value
@@ -177,7 +178,7 @@ func (base *edgeConnBase) baseState() map[string]any {
 		"serviceName":        base.serviceName,
 		"closed":             base.flags.IsSet(flagClosed),
 		"encryptionRequired": base.crypto,
-		"encrypted":          base.chunkReader.IsEncrypted(),
+		"encrypted":          base.tls != nil || base.chunkReader.IsEncrypted(),
 		"readFIN":            base.chunkReader.ReadFIN(),
 		"sentFIN":            base.flags.IsSet(flagSentFIN),
 		"marker":             base.marker,
@@ -295,6 +296,9 @@ func (base *edgeConnBase) Read(p []byte) (int, error) {
 	if base.flags.IsSet(flagClosed) {
 		return 0, io.EOF
 	}
+	if base.tls != nil {
+		return base.tls.Read(p)
+	}
 	return base.chunkReader.Read(p)
 }
 
@@ -307,6 +311,10 @@ func (base *edgeConnBase) writeTo(data []byte, w io.Writer) (int, error) {
 			return 0, errors.New("connection closed")
 		}
 		return 0, errors.New("connection closed for writes")
+	}
+
+	if base.tls != nil {
+		return base.tls.Write(data)
 	}
 
 	if base.sender != nil {
