@@ -355,38 +355,20 @@ func (conn *edgeConnXgress) establishClientCrypto(keypair *kx.KeyPair, peerKey [
 	return nil
 }
 
-// establishE2EEClient runs the dialer's side of the E2EE mode of circuit on this conn, then
-// starts the idle timeout of the conn.
+// establishE2EEClient runs the dialer's side of the E2EE mode of circuit on this conn.
 func (conn *edgeConnXgress) establishE2EEClient(circuit *e2ee.Circuit) error {
-	var err error
 	if circuit.Mode == e2ee.ModeTls13 {
-		err = conn.establishTls13(circuit, conn.writeAdapter, conn.SetReadDeadline, conn.SetWriteDeadline)
-	} else {
-		err = conn.establishLibsodiumClient(circuit, conn.writeAdapter, conn.SetReadDeadline)
+		return conn.establishTls13(circuit, conn.writeAdapter, conn.SetReadDeadline, conn.SetWriteDeadline)
 	}
-	if err != nil {
-		return err
-	}
-
-	conn.startIdleTimeout(circuit.IdleTimeout(), conn.close)
-	return nil
+	return conn.establishLibsodiumClient(circuit, conn.writeAdapter, conn.SetReadDeadline)
 }
 
-// establishE2EEServer runs the host's side of the E2EE mode of circuit on this conn, then
-// starts the idle timeout of the conn.
+// establishE2EEServer runs the host's side of the E2EE mode of circuit on this conn.
 func (conn *edgeConnXgress) establishE2EEServer(circuit *e2ee.Circuit) error {
-	var err error
 	if circuit.Mode == e2ee.ModeTls13 {
-		err = conn.establishTls13(circuit, conn.writeAdapter, conn.SetReadDeadline, conn.SetWriteDeadline)
-	} else {
-		err = conn.establishLibsodiumServer(circuit, conn.writeAdapter, conn.SetReadDeadline)
+		return conn.establishTls13(circuit, conn.writeAdapter, conn.SetReadDeadline, conn.SetWriteDeadline)
 	}
-	if err != nil {
-		return err
-	}
-
-	conn.startIdleTimeout(circuit.IdleTimeout(), conn.close)
-	return nil
+	return conn.establishLibsodiumServer(circuit, conn.writeAdapter, conn.SetReadDeadline)
 }
 
 // AcceptMessage handles incoming messages for V2 xgress connections.

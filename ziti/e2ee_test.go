@@ -244,19 +244,13 @@ func Test_newE2EENegotiation(t *testing.T) {
 		require.Nil(t, negotiation)
 	})
 
-	t.Run("uses the E2EE timeouts of the options", func(t *testing.T) {
+	t.Run("uses the E2EE handshake timeout of the options", func(t *testing.T) {
 		settings := &e2eeSettings{controllerCapable: true, allowedModes: []string{"libsodium"}, allowLegacy: true}
-		options := &Options{
-			E2EEHandshakeTimeout: 3 * time.Second,
-			E2EEIdleTimeout:      4 * time.Minute,
-			E2EEShutdownTimeout:  5 * time.Second,
-		}
+		options := &Options{E2EEHandshakeTimeout: 3 * time.Second}
 
 		negotiation := newE2EENegotiation(settings, []string{"libsodium"}, "service1", "identity1", &tls.Certificate{}, nil, nil, options)
 
 		require.Equal(t, 3*time.Second, negotiation.HandshakeTimeout)
-		require.Equal(t, 4*time.Minute, negotiation.IdleTimeout)
-		require.Equal(t, 5*time.Second, negotiation.ShutdownTimeout)
 	})
 }
 

@@ -280,7 +280,8 @@ func isE2EESettingsDenial(err error) bool {
 
 // newE2EENegotiation returns what a dial or a bind of the service offers for E2EE. It offers
 // the implemented modes the network allows when cert is not nil, and no modes otherwise. It
-// returns nil when the controller does not implement E2EE. The E2EE timeouts come from options.
+// returns nil when the controller does not implement E2EE. The handshake timeout comes from
+// options.
 func newE2EENegotiation(settings *e2eeSettings, implemented []string, serviceId string, identityId string, cert *tls.Certificate, roots *x509.CertPool, keyfunc jwt.Keyfunc, options *Options) *e2ee.Negotiation {
 	if !settings.controllerCapable {
 		return nil
@@ -294,8 +295,6 @@ func newE2EENegotiation(settings *e2eeSettings, implemented []string, serviceId 
 		Roots:            roots,
 		TrustDomains:     settings.trustDomains,
 		HandshakeTimeout: options.E2EEHandshakeTimeout,
-		IdleTimeout:      options.E2EEIdleTimeout,
-		ShutdownTimeout:  options.E2EEShutdownTimeout,
 		Keyfunc:          keyfunc,
 	}
 

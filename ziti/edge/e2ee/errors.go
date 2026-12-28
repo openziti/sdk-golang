@@ -82,10 +82,6 @@ const (
 	// TlsUncleanShutdown means the circuit ended inside a chunk, before the peer closed the TLS
 	// connection.
 	TlsUncleanShutdown ErrorName = "tls_unclean_shutdown"
-
-	// IdleTimeout means the endpoint closed the connection because it read and wrote no data
-	// within the idle timeout.
-	IdleTimeout ErrorName = "idle_timeout"
 )
 
 // Error is an E2EE failure an endpoint raises itself. It is never sent to the peer.
