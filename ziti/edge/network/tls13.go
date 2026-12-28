@@ -140,6 +140,14 @@ func (self *circuitConn) SetWriteDeadline(t time.Time) error {
 type tls13Stream struct {
 	conn      *tls.Conn
 	writeLock sync.Mutex
+	readLock  sync.Mutex
+
+	// shutdownTimeout is how long awaitPeerClose waits for the close_notify of the peer.
+	shutdownTimeout time.Duration
+
+	// peerEnded is closed once a read returned the end of what the peer sent.
+	peerEnded     chan struct{}
+	peerEndedOnce sync.Once
 
 	header     [2]byte
 	headerRead int
@@ -149,14 +157,35 @@ type tls13Stream struct {
 	pending    []byte
 }
 
-func newTls13Stream(conn *tls.Conn) *tls13Stream {
-	return &tls13Stream{conn: conn, inHeader: true}
+func newTls13Stream(conn *tls.Conn, shutdownTimeout time.Duration) *tls13Stream {
+	return &tls13Stream{
+		conn:            conn,
+		shutdownTimeout: shutdownTimeout,
+		peerEnded:       make(chan struct{}),
+		inHeader:        true,
+	}
+}
+
+// readTls reads from the TLS connection and records the end of what the peer sent.
+func (self *tls13Stream) readTls(p []byte) (int, error) {
+	n, err := self.conn.Read(p)
+	if errors.Is(err, io.EOF) {
+		self.peerEndedOnce.Do(self.markPeerEnded)
+	}
+	return n, err
+}
+
+func (self *tls13Stream) markPeerEnded() {
+	close(self.peerEnded)
 }
 
 // Read returns the next chunk, or the rest of one a smaller p left behind. A read that a
 // deadline interrupts keeps the part of the chunk it has, and the next read continues. It
 // returns io.EOF when the peer ended the stream between chunks.
 func (self *tls13Stream) Read(p []byte) (int, error) {
+	self.readLock.Lock()
+	defer self.readLock.Unlock()
+
 	if len(self.pending) > 0 {
 		n := copy(p, self.pending)
 		self.pending = self.pending[n:]
@@ -164,7 +193,7 @@ func (self *tls13Stream) Read(p []byte) (int, error) {
 	}
 
 	for self.inHeader {
-		n, err := self.conn.Read(self.header[self.headerRead:])
+		n, err := self.readTls(self.header[self.headerRead:])
 		self.headerRead += n
 		if self.headerRead == len(self.header) {
 			self.chunk = make([]byte, binary.LittleEndian.Uint16(self.header[:]))
@@ -182,7 +211,7 @@ func (self *tls13Stream) Read(p []byte) (int, error) {
 	}
 
 	for self.chunkRead < len(self.chunk) {
-		n, err := self.conn.Read(self.chunk[self.chunkRead:])
+		n, err := self.readTls(self.chunk[self.chunkRead:])
 		self.chunkRead += n
 		if err != nil && self.chunkRead < len(self.chunk) {
 			if errors.Is(err, io.EOF) {
@@ -231,6 +260,39 @@ func (self *tls13Stream) Write(data []byte) (int, error) {
 // closeNotify tells the peer this end has closed the TLS connection.
 func (self *tls13Stream) closeNotify() error {
 	return self.conn.Close()
+}
+
+// awaitPeerClose waits up to shutdownTimeout for the close_notify of the peer and discards the
+// data the peer sends before it. It does nothing when shutdownTimeout is zero. While another
+// read is in progress it waits for that read to reach the close_notify instead.
+func (self *tls13Stream) awaitPeerClose() error {
+	if self.shutdownTimeout <= 0 {
+		return nil
+	}
+
+	if !self.readLock.TryLock() {
+		select {
+		case <-self.peerEnded:
+			return nil
+		case <-time.After(self.shutdownTimeout):
+			return &circuitTimeout{cause: os.ErrDeadlineExceeded}
+		}
+	}
+	defer self.readLock.Unlock()
+
+	if err := self.conn.SetReadDeadline(time.Now().Add(self.shutdownTimeout)); err != nil {
+		return err
+	}
+
+	buf := make([]byte, maxChunkMessageSize)
+	for {
+		if _, err := self.readTls(buf); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+	}
 }
 
 // tls13ReadError names a failed read of an established TLS connection. A timeout and io.EOF are
@@ -324,14 +386,15 @@ func (base *edgeConnBase) establishTls13(circuit *e2ee.Circuit, w io.Writer, set
 
 	base.crypto = true
 	base.e2eeMode = circuit.Mode
-	base.tls = newTls13Stream(conn)
+	base.tls = newTls13Stream(conn, circuit.ShutdownTimeout())
 
 	base.logTls13Established(circuit, conn.ConnectionState(), start)
 	return nil
 }
 
-// closeTls13 sends the TLS close_notify of a tls13 conn the application closes. It does nothing
-// on a conn of another mode or one that is already closed.
+// closeTls13 sends the TLS close_notify of a tls13 conn the application closes, then waits up to
+// the shutdown timeout for the close_notify of the peer. It does nothing on a conn of another
+// mode or one that is already closed.
 func (base *edgeConnBase) closeTls13() {
 	if base.tls == nil || base.flags.IsSet(flagClosed) {
 		return
@@ -340,6 +403,10 @@ func (base *edgeConnBase) closeTls13() {
 	logger := pfxlog.Logger().WithField("circuitId", base.circuitId).WithField("marker", base.marker)
 	if err := base.tls.closeNotify(); err != nil {
 		logger.WithError(err).Warn("tls13 E2EE closed without sending close_notify")
+		return
+	}
+	if err := base.tls.awaitPeerClose(); err != nil {
+		logger.WithError(err).Debug("tls13 E2EE closed before the close_notify of the peer arrived")
 		return
 	}
 	logger.Debug("tls13 E2EE closed")

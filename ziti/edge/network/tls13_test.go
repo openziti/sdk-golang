@@ -227,6 +227,49 @@ func Test_Tls13(t *testing.T) {
 		require.ErrorIs(t, err, io.EOF)
 	})
 
+	t.Run("a close does not wait for the peer without a shutdown timeout", func(t *testing.T) {
+		pair, err := newEstablishedTls13TestPair()
+		require.NoError(t, err)
+		require.NoError(t, pair.dialer.tls.closeNotify())
+
+		err = pair.dialer.tls.awaitPeerClose()
+
+		require.NoError(t, err)
+		require.Zero(t, pair.dialer.tls.shutdownTimeout)
+	})
+
+	t.Run("a close with a shutdown timeout reads until the close_notify of the peer", func(t *testing.T) {
+		circuit, err := newE2EETestCircuit()
+		require.NoError(t, err)
+		circuit.dialer.ShutdownTimeout = 5 * time.Second
+		pair, err := newTls13TestPair(circuit)
+		require.NoError(t, err)
+		require.NoError(t, pair.establish())
+		_, err = pair.host.writeTo([]byte("not read by the dialer"), pair.hostLink)
+		require.NoError(t, err)
+		require.NoError(t, pair.host.tls.closeNotify())
+		require.NoError(t, pair.dialer.tls.closeNotify())
+
+		err = pair.dialer.tls.awaitPeerClose()
+
+		require.NoError(t, err)
+		require.Empty(t, pair.dialerLink.rx)
+	})
+
+	t.Run("a close with a shutdown timeout gives up when the peer does not close", func(t *testing.T) {
+		circuit, err := newE2EETestCircuit()
+		require.NoError(t, err)
+		circuit.dialer.ShutdownTimeout = 50 * time.Millisecond
+		pair, err := newTls13TestPair(circuit)
+		require.NoError(t, err)
+		require.NoError(t, pair.establish())
+		require.NoError(t, pair.dialer.tls.closeNotify())
+
+		err = pair.dialer.tls.awaitPeerClose()
+
+		require.ErrorAs(t, err, new(*circuitTimeout))
+	})
+
 	t.Run("a circuit that ends between chunks is the end of the stream", func(t *testing.T) {
 		pair, err := newEstablishedTls13TestPair()
 		require.NoError(t, err)

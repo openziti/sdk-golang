@@ -104,6 +104,7 @@ type edgeConnBase struct {
 	chunkReader           *edgeChunkReader
 	tls                   *tls13Stream
 	e2eeMode              string
+	idle                  atomic.Pointer[idleTimeout]
 	appData               []byte
 	sync.Mutex
 	data atomic.Value
@@ -315,22 +316,52 @@ func (base *edgeConnBase) establishServerCrypto(keypair *kx.KeyPair, peerKey []b
 
 // Read delegates to the chunk reader, after a fast-path check for closed
 // connections. The reader handles buffering, decryption, and multipart
-// splitting.
+// splitting. A conn the idle timeout closed returns an error named idle_timeout.
 func (base *edgeConnBase) Read(p []byte) (int, error) {
 	if base.flags.IsSet(flagClosed) {
+		if err := base.idleTimeoutErr(); err != nil {
+			return 0, err
+		}
 		return 0, io.EOF
 	}
+
+	var n int
+	var err error
 	if base.tls != nil {
-		return base.tls.Read(p)
+		n, err = base.tls.Read(p)
+	} else {
+		n, err = base.chunkReader.Read(p)
 	}
-	return base.chunkReader.Read(p)
+
+	if n > 0 {
+		base.connUsed()
+	}
+	if err != nil {
+		if idleErr := base.idleTimeoutErr(); idleErr != nil {
+			return n, idleErr
+		}
+	}
+	return n, err
 }
 
 // writeTo writes data to the given writer, applying end-to-end encryption via
 // base.sender when configured. Mode-specific conn types pass their own writer
-// (msgCh for legacy, xgress writeAdapter for xgress).
+// (msgCh for legacy, xgress writeAdapter for xgress). A conn the idle timeout
+// closed returns an error named idle_timeout.
 func (base *edgeConnBase) writeTo(data []byte, w io.Writer) (int, error) {
+	n, err := base.writeDataTo(data, w)
+	if err == nil && n > 0 {
+		base.connUsed()
+	}
+	return n, err
+}
+
+// writeDataTo writes data to w in the E2EE mode of the conn.
+func (base *edgeConnBase) writeDataTo(data []byte, w io.Writer) (int, error) {
 	if base.flags.IsSet(flagSentFIN) {
+		if err := base.idleTimeoutErr(); err != nil {
+			return 0, err
+		}
 		if base.IsClosed() {
 			return 0, errors.New("connection closed")
 		}
@@ -368,6 +399,9 @@ func (base *edgeConnBase) beginClose() bool {
 		return false
 	}
 	close(base.closeNotify)
+	if idle := base.idle.Load(); idle != nil {
+		idle.stop()
+	}
 	base.chunkReader.MarkFIN()
 	base.flags.Set(flagSentFIN, true)
 	return true

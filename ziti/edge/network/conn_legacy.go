@@ -358,20 +358,38 @@ func (conn *edgeConnLegacy) establishClientCrypto(keypair *kx.KeyPair, peerKey [
 	return nil
 }
 
-// establishE2EEClient runs the dialer's side of the E2EE mode of circuit on this conn.
+// establishE2EEClient runs the dialer's side of the E2EE mode of circuit on this conn, then
+// starts the idle timeout of the conn.
 func (conn *edgeConnLegacy) establishE2EEClient(circuit *e2ee.Circuit) error {
+	var err error
 	if circuit.Mode == e2ee.ModeTls13 {
-		return conn.establishTls13(circuit, &conn.msgCh, conn.SetReadDeadline, conn.SetWriteDeadline)
+		err = conn.establishTls13(circuit, &conn.msgCh, conn.SetReadDeadline, conn.SetWriteDeadline)
+	} else {
+		err = conn.establishLibsodiumClient(circuit, &conn.msgCh, conn.SetReadDeadline)
 	}
-	return conn.establishLibsodiumClient(circuit, &conn.msgCh, conn.SetReadDeadline)
+	if err != nil {
+		return err
+	}
+
+	conn.startIdleTimeout(circuit.IdleTimeout(), conn.close)
+	return nil
 }
 
-// establishE2EEServer runs the host's side of the E2EE mode of circuit on this conn.
+// establishE2EEServer runs the host's side of the E2EE mode of circuit on this conn, then
+// starts the idle timeout of the conn.
 func (conn *edgeConnLegacy) establishE2EEServer(circuit *e2ee.Circuit) error {
+	var err error
 	if circuit.Mode == e2ee.ModeTls13 {
-		return conn.establishTls13(circuit, &conn.msgCh, conn.SetReadDeadline, conn.SetWriteDeadline)
+		err = conn.establishTls13(circuit, &conn.msgCh, conn.SetReadDeadline, conn.SetWriteDeadline)
+	} else {
+		err = conn.establishLibsodiumServer(circuit, &conn.msgCh, conn.SetReadDeadline)
 	}
-	return conn.establishLibsodiumServer(circuit, &conn.msgCh, conn.SetReadDeadline)
+	if err != nil {
+		return err
+	}
+
+	conn.startIdleTimeout(circuit.IdleTimeout(), conn.close)
+	return nil
 }
 
 func (conn *edgeConnLegacy) AcceptMessage(msg *channel.Message, ch edge.SdkChannel) {

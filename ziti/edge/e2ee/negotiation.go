@@ -85,6 +85,14 @@ type Negotiation struct {
 	// mode. Zero means DefaultHandshakeTimeout.
 	HandshakeTimeout time.Duration
 
+	// IdleTimeout is how long a connection in a mode may read and write no data before the
+	// endpoint closes it. Zero means the endpoint does not close an idle connection.
+	IdleTimeout time.Duration
+
+	// ShutdownTimeout is how long a close of a tls13 connection waits for the close_notify of
+	// the peer. Zero means the close does not wait.
+	ShutdownTimeout time.Duration
+
 	// Keyfunc returns the controller key a Circuit JWT names.
 	Keyfunc jwt.Keyfunc
 
@@ -241,6 +249,18 @@ func (self *Circuit) HandshakeTimeout() time.Duration {
 		return self.offer.negotiation.HandshakeTimeout
 	}
 	return DefaultHandshakeTimeout
+}
+
+// IdleTimeout returns how long the connection of the circuit may read and write no data before
+// the endpoint closes it. Zero means the endpoint does not close an idle connection.
+func (self *Circuit) IdleTimeout() time.Duration {
+	return self.offer.negotiation.IdleTimeout
+}
+
+// ShutdownTimeout returns how long a close of the circuit's tls13 connection waits for the
+// close_notify of the peer. Zero means the close does not wait.
+func (self *Circuit) ShutdownTimeout() time.Duration {
+	return self.offer.negotiation.ShutdownTimeout
 }
 
 // SignPeerJwt returns the peer-signed JWT this endpoint sends on the circuit. publicKey is the

@@ -280,20 +280,23 @@ func isE2EESettingsDenial(err error) bool {
 
 // newE2EENegotiation returns what a dial or a bind of the service offers for E2EE. It offers
 // the implemented modes the network allows when cert is not nil, and no modes otherwise. It
-// returns nil when the controller does not implement E2EE.
-func newE2EENegotiation(settings *e2eeSettings, implemented []string, serviceId string, identityId string, cert *tls.Certificate, roots *x509.CertPool, keyfunc jwt.Keyfunc) *e2ee.Negotiation {
+// returns nil when the controller does not implement E2EE. The E2EE timeouts come from options.
+func newE2EENegotiation(settings *e2eeSettings, implemented []string, serviceId string, identityId string, cert *tls.Certificate, roots *x509.CertPool, keyfunc jwt.Keyfunc, options *Options) *e2ee.Negotiation {
 	if !settings.controllerCapable {
 		return nil
 	}
 
 	negotiation := &e2ee.Negotiation{
-		AllowLegacy:  settings.allowLegacy,
-		Endpoint:     "identity/" + identityId,
-		ServiceId:    serviceId,
-		Certificate:  cert,
-		Roots:        roots,
-		TrustDomains: settings.trustDomains,
-		Keyfunc:      keyfunc,
+		AllowLegacy:      settings.allowLegacy,
+		Endpoint:         "identity/" + identityId,
+		ServiceId:        serviceId,
+		Certificate:      cert,
+		Roots:            roots,
+		TrustDomains:     settings.trustDomains,
+		HandshakeTimeout: options.E2EEHandshakeTimeout,
+		IdleTimeout:      options.E2EEIdleTimeout,
+		ShutdownTimeout:  options.E2EEShutdownTimeout,
+		Keyfunc:          keyfunc,
 	}
 
 	if cert != nil {
@@ -336,7 +339,7 @@ func (context *ContextImpl) e2eeNegotiation(service *rest_model.ServiceDetail) *
 
 	roots := context.CtrlClt.TlsAwareTransport.GetTlsClientConfig().RootCAs
 
-	return newE2EENegotiation(settings, implementedE2EEModes, stringz.OrEmpty(service.ID), apiSession.GetIdentityId(), cert, roots, keySet.Keyfunc)
+	return newE2EENegotiation(settings, implementedE2EEModes, stringz.OrEmpty(service.ID), apiSession.GetIdentityId(), cert, roots, keySet.Keyfunc, context.options)
 }
 
 // loadE2EESettings requests the controller's version and returns the E2EE settings it reports.

@@ -73,6 +73,19 @@ type Options struct {
 	// data. Defaults to 4 MiB.
 	RxBufferSizeWithoutSdkFlowControl uint32
 
+	// E2EEHandshakeTimeout is how long a connection waits for its peer during the E2EE handshake.
+	// Defaults to 10 seconds.
+	E2EEHandshakeTimeout time.Duration
+
+	// E2EEIdleTimeout is how long a tls13 or libsodium connection may read and write no data
+	// before the SDK closes it. Its reads and writes then return an error named idle_timeout.
+	// Defaults to zero, which leaves idle connections open.
+	E2EEIdleTimeout time.Duration
+
+	// E2EEShutdownTimeout is how long Close on a tls13 connection waits for the peer to close
+	// its side of the TLS connection. Defaults to zero, which does not wait.
+	E2EEShutdownTimeout time.Duration
+
 	// Deprecated: OnContextReady is a callback that is invoked after the first successful authentication request. It
 	// does not delineate between fully and partially authenticated API Sessions. Use context.AddListener() with the events
 	// EventAuthenticationStateFull, EventAuthenticationStatePartial, EventAuthenticationStateUnAuthenticated instead.
