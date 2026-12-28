@@ -192,6 +192,9 @@ type Conn interface {
 	ServiceConn
 	Identifiable
 	GetState() string
+	// GetMaxChunkSize returns the most bytes one Write sends in one Data message of at most
+	// 16384 bytes. It is less than 16384 by what the conn's E2EE mode adds to each chunk.
+	GetMaxChunkSize() int
 	CompleteAcceptSuccess() error
 	CompleteAcceptFailed(err error)
 }

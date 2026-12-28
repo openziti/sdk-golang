@@ -37,6 +37,11 @@ import (
 // maxTls13ChunkSize is the largest application chunk the tls13 mode carries in one frame.
 const maxTls13ChunkSize = 0xFFFF
 
+// tls13ChunkOverhead is what the tls13 mode adds to a chunk that fits one TLS record: the 2-byte
+// length of the chunk, the 5-byte record header, the 1-byte content type, and the 16-byte
+// authentication tag.
+const tls13ChunkOverhead = 2 + 5 + 1 + 16
+
 // circuitTimeout is the error a circuitConn read returns when its deadline passes. The TLS
 // connection above keeps its state after it, so a later read continues.
 type circuitTimeout struct {

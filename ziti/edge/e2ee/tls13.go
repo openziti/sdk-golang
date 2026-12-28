@@ -47,8 +47,8 @@ func (self *Circuit) Tls13Alpn() (string, error) {
 
 // Tls13Config returns the TLS configuration this endpoint runs the tls13 mode of the circuit
 // with: TLS 1.3 only, this endpoint's certificate, the circuit's ALPN value, no session
-// resumption, and VerifyTls13Peer as the check of the peer. A dialer uses it as a TLS client and
-// a host as a TLS server.
+// resumption, records of the full size from the first write, and VerifyTls13Peer as the check
+// of the peer. A dialer uses it as a TLS client and a host as a TLS server.
 func (self *Circuit) Tls13Config() (*tls.Config, error) {
 	alpn, err := self.Tls13Alpn()
 	if err != nil {
@@ -64,15 +64,16 @@ func (self *Circuit) Tls13Config() (*tls.Config, error) {
 	}
 
 	config := &tls.Config{
-		MinVersion:             tls.VersionTLS13,
-		MaxVersion:             tls.VersionTLS13,
-		Certificates:           []tls.Certificate{*cert},
-		NextProtos:             []string{alpn},
-		SessionTicketsDisabled: true,
-		ClientAuth:             tls.RequestClientCert,
-		InsecureSkipVerify:     true,
-		Time:                   self.offer.negotiation.now,
-		VerifyConnection:       self.VerifyTls13Peer,
+		MinVersion:                  tls.VersionTLS13,
+		MaxVersion:                  tls.VersionTLS13,
+		Certificates:                []tls.Certificate{*cert},
+		NextProtos:                  []string{alpn},
+		SessionTicketsDisabled:      true,
+		DynamicRecordSizingDisabled: true,
+		ClientAuth:                  tls.RequestClientCert,
+		InsecureSkipVerify:          true,
+		Time:                        self.offer.negotiation.now,
+		VerifyConnection:            self.VerifyTls13Peer,
 	}
 
 	return config, nil
