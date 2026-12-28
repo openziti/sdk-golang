@@ -53,6 +53,8 @@ const (
 	CauseE2eeInvalidDialNonce
 	// CauseE2eeHeaderTooLarge means an E2EE header is over its size limit.
 	CauseE2eeHeaderTooLarge
+	// CauseE2eeInvalidCircuitJwt means the Circuit JWT of the circuit failed a router check.
+	CauseE2eeInvalidCircuitJwt
 )
 
 func (c FailureCause) String() string {
@@ -77,6 +79,8 @@ func (c FailureCause) String() string {
 		return "invalid e2ee dial nonce"
 	case CauseE2eeHeaderTooLarge:
 		return "e2ee header too large"
+	case CauseE2eeInvalidCircuitJwt:
+		return "invalid e2ee circuit jwt"
 	default:
 		return "unknown"
 	}
@@ -96,6 +100,8 @@ var (
 	ErrE2eeNoSupportedMode  = errors.New("no supported e2ee mode")
 	ErrE2eeInvalidDialNonce = errors.New("invalid e2ee dial nonce")
 	ErrE2eeHeaderTooLarge   = errors.New("e2ee header too large")
+
+	ErrE2eeInvalidCircuitJwt = errors.New("invalid e2ee circuit jwt")
 )
 
 // ConnError is the typed failure a dial or bind returns: what was attempted (service, router)
@@ -170,6 +176,8 @@ func (e *ConnError) Is(target error) bool {
 		return e.Cause == CauseE2eeInvalidDialNonce
 	case ErrE2eeHeaderTooLarge:
 		return e.Cause == CauseE2eeHeaderTooLarge
+	case ErrE2eeInvalidCircuitJwt:
+		return e.Cause == CauseE2eeInvalidCircuitJwt
 	}
 	return false
 }
@@ -196,6 +204,8 @@ func failureCauseFromCode(code uint32) FailureCause {
 		return CauseE2eeInvalidDialNonce
 	case ErrorCodeE2eeHeaderTooLarge:
 		return CauseE2eeHeaderTooLarge
+	case ErrorCodeE2eeInvalidCircuitJwt:
+		return CauseE2eeInvalidCircuitJwt
 	default:
 		return CauseUnknown
 	}

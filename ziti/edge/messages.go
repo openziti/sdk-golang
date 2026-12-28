@@ -187,6 +187,7 @@ const (
 	ErrorCodeE2eeNoSupportedMode         = uint32(edge_client_pb.Error_E2eeNoSupportedMode)
 	ErrorCodeE2eeInvalidDialNonce        = uint32(edge_client_pb.Error_E2eeInvalidDialNonce)
 	ErrorCodeE2eeHeaderTooLarge          = uint32(edge_client_pb.Error_E2eeHeaderTooLarge)
+	ErrorCodeE2eeInvalidCircuitJwt       = uint32(edge_client_pb.Error_E2eeInvalidCircuitJwt)
 )
 
 type RetryHint byte

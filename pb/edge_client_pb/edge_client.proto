@@ -200,6 +200,8 @@ enum Error {
   E2eeInvalidDialNonce = 19;
   // E2eeHeaderTooLarge: a header in the E2EE range is over its size limit.
   E2eeHeaderTooLarge = 20;
+  // E2eeInvalidCircuitJwt: the Circuit JWT of a circuit failed a router check.
+  E2eeInvalidCircuitJwt = 21;
 }
 
 enum PrecedenceValue {

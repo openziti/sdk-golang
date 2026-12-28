@@ -115,6 +115,7 @@ func TestConnRefusalError_E2eeCodes(t *testing.T) {
 		{"E2eeNoSupportedMode", ErrorCodeE2eeNoSupportedMode, CauseE2eeNoSupportedMode, ErrE2eeNoSupportedMode},
 		{"E2eeInvalidDialNonce", ErrorCodeE2eeInvalidDialNonce, CauseE2eeInvalidDialNonce, ErrE2eeInvalidDialNonce},
 		{"E2eeHeaderTooLarge", ErrorCodeE2eeHeaderTooLarge, CauseE2eeHeaderTooLarge, ErrE2eeHeaderTooLarge},
+		{"E2eeInvalidCircuitJwt", ErrorCodeE2eeInvalidCircuitJwt, CauseE2eeInvalidCircuitJwt, ErrE2eeInvalidCircuitJwt},
 	}
 
 	for _, tc := range cases {
@@ -156,4 +157,5 @@ func TestE2eeWireValues(t *testing.T) {
 	req.Equal(uint32(18), ErrorCodeE2eeNoSupportedMode)
 	req.Equal(uint32(19), ErrorCodeE2eeInvalidDialNonce)
 	req.Equal(uint32(20), ErrorCodeE2eeHeaderTooLarge)
+	req.Equal(uint32(21), ErrorCodeE2eeInvalidCircuitJwt)
 }
