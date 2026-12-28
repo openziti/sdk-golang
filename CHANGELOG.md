@@ -83,7 +83,23 @@
   `Payload.Headers`, so that lookup read channel header 0 (`ConnectionIdHeader`). The message
   header that carries the UUID is `xgress.MinHeaderKey + int32(xgress.HeaderKeyUUID)`.
 
+* **`edge.Conn` adds `GetMaxChunkSize()`.** It returns the most bytes one `Write` sends as a single
+  message. A type that implements `edge.Conn` needs this method.
+
 ## What's New
+
+* SDK contexts now use a new E2EE (end-to-end encryption) implementation that adds controller
+  enforced mode selection, direct peer verification, and introduces network settings to
+  configure various E2EE capabilities. This implementation
+  is triggered by a new E2EE capability that is broadcast by controllers and routers. The previous
+  implementation is now named Legacy E2EE and remains as a fallback capability when necessary. It
+  can be disabled by setting `e2ee.allowLegacy` to `false` via the controller network settings. Legacy E2EE is
+  used in situations where the routers or controllers do not support the new implementation or
+  when either side of a circuit does not either. If `allowLegacy` is set to `false`
+  interoperability with older routers and endpoints will result in dial failures.
+
+  The supported E2EE modes are `tls13` and `libsodium`. Inspecting a connection now
+  shows which E2EE mode it is using.
 
 * `CtrlClient.GetServiceEdgeRouters(serviceId)` — thin wrapper on the sessionless service-ER
   endpoint. Used internally by the new dial path.
