@@ -29,6 +29,7 @@ import (
 
 	"github.com/openziti/edge-api/rest_model"
 	"github.com/openziti/sdk-golang/v2/ziti/edge"
+	"github.com/openziti/sdk-golang/v2/ziti/edge/e2ee"
 	"github.com/stretchr/testify/require"
 )
 
@@ -212,6 +213,65 @@ func Test_e2eeSettings_supportedModes(t *testing.T) {
 		modes := settings.supportedModes([]string{"tls13"})
 
 		require.Empty(t, modes)
+	})
+}
+
+func Test_limitE2EEModes(t *testing.T) {
+	t.Run("returns every implemented mode when none is requested", func(t *testing.T) {
+		modes := limitE2EEModes([]string{"tls13", "libsodium"}, nil)
+
+		require.Equal(t, []string{"tls13", "libsodium"}, modes)
+	})
+
+	t.Run("returns only the implemented modes that are requested", func(t *testing.T) {
+		modes := limitE2EEModes([]string{"tls13", "libsodium"}, []string{"libsodium", "custom"})
+
+		require.Equal(t, []string{"libsodium"}, modes)
+	})
+
+	t.Run("returns nothing when no requested mode is implemented", func(t *testing.T) {
+		modes := limitE2EEModes([]string{"tls13", "libsodium"}, []string{"custom"})
+
+		require.Empty(t, modes)
+	})
+}
+
+func Test_checkRequestedE2EEModes(t *testing.T) {
+	t.Run("returns an error that matches edge.ErrE2eeNoSupportedMode when no requested mode is offered", func(t *testing.T) {
+		negotiation := &e2ee.Negotiation{}
+		serviceId := "service1"
+		serviceName := "service one"
+		service := &rest_model.ServiceDetail{Name: &serviceName}
+		service.ID = &serviceId
+
+		err := checkRequestedE2EEModes(negotiation, []string{"tls13"}, service)
+
+		require.ErrorIs(t, err, edge.ErrE2eeNoSupportedMode)
+		var connErr *edge.ConnError
+		require.ErrorAs(t, err, &connErr)
+		require.Equal(t, "service1", connErr.ServiceId)
+		require.Equal(t, "service one", connErr.ServiceName)
+		require.ErrorContains(t, err, "[tls13]")
+	})
+
+	t.Run("returns nil when a requested mode is offered", func(t *testing.T) {
+		negotiation := &e2ee.Negotiation{SupportedModes: []string{"tls13"}}
+
+		err := checkRequestedE2EEModes(negotiation, []string{"tls13", "libsodium"}, &rest_model.ServiceDetail{})
+
+		require.NoError(t, err)
+	})
+
+	t.Run("returns nil when no mode is requested", func(t *testing.T) {
+		err := checkRequestedE2EEModes(&e2ee.Negotiation{}, nil, &rest_model.ServiceDetail{})
+
+		require.NoError(t, err)
+	})
+
+	t.Run("returns nil when the controller does not implement E2EE", func(t *testing.T) {
+		err := checkRequestedE2EEModes(nil, []string{"tls13"}, &rest_model.ServiceDetail{})
+
+		require.NoError(t, err)
 	})
 }
 

@@ -131,6 +131,13 @@ type DialOptions struct {
 	// support, falling back to the legacy session-based Connect flow. Intended as an escape hatch;
 	// leave nil/false for normal use.
 	ForceConnectV1 *bool
+
+	// E2EEModes limits the E2EE (end-to-end encryption) modes the dial offers to the ones it
+	// lists, for example e2ee.ModeTls13. Empty, the default, offers every mode the SDK
+	// implements. The dial fails with an error that matches edge.ErrE2eeNoSupportedMode when the
+	// network allows none of the listed modes. Legacy E2EE is still used with a host or a
+	// router that does not implement the listed modes, while the network allows it.
+	E2EEModes []string
 }
 
 func (d DialOptions) GetConnectTimeout() time.Duration {
@@ -192,6 +199,13 @@ type ListenOptions struct {
 	// Wait for N listeners before returning from the Listen call. By default it will return
 	// before any listeners have been established.
 	WaitForNEstablishedListeners uint
+
+	// E2EEModes limits the E2EE (end-to-end encryption) modes the listener offers to the ones
+	// it lists, for example e2ee.ModeTls13. Empty, the default, offers every mode the SDK
+	// implements. A bind fails with an error that matches edge.ErrE2eeNoSupportedMode when the
+	// network allows none of the listed modes. Legacy E2EE is still used with a dialer or a
+	// router that does not implement the listed modes, while the network allows it.
+	E2EEModes []string
 }
 
 func DefaultListenOptions() *ListenOptions {

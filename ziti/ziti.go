@@ -1959,7 +1959,11 @@ func (context *ContextImpl) dialService(ctx gocontext.Context, service *rest_mod
 		return conn, err
 	}
 
-	options.E2EE = context.e2eeNegotiation(service)
+	negotiation, err := context.e2eeNegotiation(service, userOptions.E2EEModes)
+	if err != nil {
+		return emit(nil, err)
+	}
+	options.E2EE = negotiation
 	preferE2EE := options.E2EE != nil && len(options.E2EE.SupportedModes) > 0
 
 	ers, err := context.getOrFetchServiceEdgeRoutersForDial(ctx, service, userOptions)
@@ -2045,6 +2049,7 @@ func (context *ContextImpl) listenSession(service *rest_model.ServiceDetail, opt
 	edgeListenOptions.BindUsingEdgeIdentity = options.BindUsingEdgeIdentity
 	edgeListenOptions.ManualStart = options.ManualStart
 	edgeListenOptions.DoNotSaveDialerIdentity = options.DoNotSaveDialerIdentity
+	edgeListenOptions.E2EEModes = options.E2EEModes
 
 	if edgeListenOptions.ConnectTimeout == 0 {
 		edgeListenOptions.ConnectTimeout = time.Minute
@@ -2980,8 +2985,12 @@ func (mgr *listenerManager) createListener(routerConnection edge.RouterConn, ses
 	svc := mgr.listener.GetService()
 	options := *mgr.options
 	options.Cost, options.Precedence = mgr.listener.GetCostAndPrecedence()
-	options.E2EE = mgr.context.e2eeNegotiation(svc)
-	listener, err := routerConnection.Listen(svc, session, &options, mgr.context.getXgressEnv)
+	var listener edge.RouterHostConn
+	negotiation, err := mgr.context.e2eeNegotiation(svc, options.E2EEModes)
+	if err == nil {
+		options.E2EE = negotiation
+		listener, err = routerConnection.Listen(svc, session, &options, mgr.context.getXgressEnv)
+	}
 	if isE2EESettingsDenial(err) {
 		mgr.context.e2ee.forgetSettings()
 	}

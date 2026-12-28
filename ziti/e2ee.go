@@ -341,12 +341,47 @@ func newE2EENegotiation(settings *e2eeSettings, implemented []string, serviceId 
 	return negotiation
 }
 
-// e2eeNegotiation returns what a dial or a bind of service offers for E2EE. It returns nil,
-// which leaves the dial or bind on Legacy E2EE, when this SDK implements no mode, when the
-// controller does not implement E2EE, and when the E2EE settings cannot be read.
-func (context *ContextImpl) e2eeNegotiation(service *rest_model.ServiceDetail) *e2ee.Negotiation {
-	if len(implementedE2EEModes) == 0 || context.CtrlClt == nil {
+// limitE2EEModes returns the modes of implemented that requested lists, in the order of
+// implemented. It returns implemented when requested is empty.
+func limitE2EEModes(implemented []string, requested []string) []string {
+	if len(requested) == 0 {
+		return implemented
+	}
+
+	var result []string
+	for _, mode := range implemented {
+		if slices.Contains(requested, mode) {
+			result = append(result, mode)
+		}
+	}
+	return result
+}
+
+// checkRequestedE2EEModes returns an error that matches edge.ErrE2eeNoSupportedMode when a dial
+// or a bind of service is limited to the requested modes and negotiation offers none of them.
+// This ensures that a dial or a bind limited to some E2EE modes does not run Legacy E2EE because
+// none of them can be offered.
+func checkRequestedE2EEModes(negotiation *e2ee.Negotiation, requested []string, service *rest_model.ServiceDetail) error {
+	if negotiation == nil || len(requested) == 0 || len(negotiation.SupportedModes) > 0 {
 		return nil
+	}
+
+	return &edge.ConnError{
+		ServiceName: stringz.OrEmpty(service.Name),
+		ServiceId:   stringz.OrEmpty(service.ID),
+		Cause:       edge.CauseE2eeNoSupportedMode,
+		Err:         fmt.Errorf("the E2EE modes are limited to %v and none of them can be offered", requested),
+	}
+}
+
+// e2eeNegotiation returns what a dial or a bind of service offers for E2EE. A requested that is
+// not empty limits the modes offered to the ones it lists. It returns nil, which leaves the dial
+// or bind on Legacy E2EE, when this SDK implements no mode, when the controller does not
+// implement E2EE, and when the E2EE settings cannot be read. It returns an error when requested
+// is not empty and none of its modes can be offered.
+func (context *ContextImpl) e2eeNegotiation(service *rest_model.ServiceDetail, requested []string) (*e2ee.Negotiation, error) {
+	if len(implementedE2EEModes) == 0 || context.CtrlClt == nil {
+		return nil, nil
 	}
 
 	logger := pfxlog.Logger().WithField("serviceId", stringz.OrEmpty(service.ID))
@@ -354,12 +389,12 @@ func (context *ContextImpl) e2eeNegotiation(service *rest_model.ServiceDetail) *
 	settings, err := context.e2ee.getSettings(context.CtrlClt.loadE2EESettings)
 	if err != nil {
 		logger.WithError(err).Warn("could not read the E2EE settings, offering no E2EE mode")
-		return nil
+		return nil, nil
 	}
 
 	apiSession := context.CtrlClt.GetCurrentApiSession()
 	if apiSession == nil {
-		return nil
+		return nil, nil
 	}
 
 	var cert *tls.Certificate
@@ -374,7 +409,12 @@ func (context *ContextImpl) e2eeNegotiation(service *rest_model.ServiceDetail) *
 
 	roots := context.CtrlClt.TlsAwareTransport.GetTlsClientConfig().RootCAs
 
-	return newE2EENegotiation(settings, implementedE2EEModes, stringz.OrEmpty(service.ID), apiSession.GetIdentityId(), cert, roots, keySet.Keyfunc, context.options)
+	implemented := limitE2EEModes(implementedE2EEModes, requested)
+	negotiation := newE2EENegotiation(settings, implemented, stringz.OrEmpty(service.ID), apiSession.GetIdentityId(), cert, roots, keySet.Keyfunc, context.options)
+	if err = checkRequestedE2EEModes(negotiation, requested, service); err != nil {
+		return nil, err
+	}
+	return negotiation, nil
 }
 
 // loadE2EESettings requests the controller's version and returns the E2EE settings it reports.

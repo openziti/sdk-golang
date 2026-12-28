@@ -354,6 +354,9 @@ type ListenOptions struct {
 	// E2EE holds what the bind offers for the E2EE mode of its circuits. Nil offers no mode and
 	// the circuits run Legacy E2EE.
 	E2EE *e2ee.Negotiation
+	// E2EEModes limits the E2EE modes the bind offers to the ones it lists. Empty offers every
+	// mode the SDK implements.
+	E2EEModes []string
 }
 
 func (options *ListenOptions) GetConnectTimeout() time.Duration {
