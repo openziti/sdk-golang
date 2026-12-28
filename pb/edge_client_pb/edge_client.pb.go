@@ -462,6 +462,9 @@ const (
 	Error_E2eeHeaderTooLarge Error = 20
 	// E2eeInvalidCircuitJwt: the Circuit JWT of a circuit failed a router check.
 	Error_E2eeInvalidCircuitJwt Error = 21
+	// E2eeModeNoLongerAllowed: a router closed a bind because the network stopped allowing the
+	// E2EE modes it was made with.
+	Error_E2eeModeNoLongerAllowed Error = 22
 )
 
 // Enum value maps for Error.
@@ -489,6 +492,7 @@ var (
 		19: "E2eeInvalidDialNonce",
 		20: "E2eeHeaderTooLarge",
 		21: "E2eeInvalidCircuitJwt",
+		22: "E2eeModeNoLongerAllowed",
 	}
 	Error_value = map[string]int32{
 		"OK":                          0,
@@ -513,6 +517,7 @@ var (
 		"E2eeInvalidDialNonce":        19,
 		"E2eeHeaderTooLarge":          20,
 		"E2eeInvalidCircuitJwt":       21,
+		"E2eeModeNoLongerAllowed":     22,
 	}
 )
 
@@ -3651,7 +3656,7 @@ const file_edge_client_proto_rawDesc = "" +
 	"\x18E2EESupportedModesHeader\x10\xb8\x17\x12\x1d\n" +
 	"\x18E2EEDeterminedModeHeader\x10\xb9\x17\x12\x19\n" +
 	"\x14E2EECircuitJWTHeader\x10\xba\x17\x12\x18\n" +
-	"\x13E2EEDialNonceHeader\x10\xbb\x17\"\x06\b\x91\b\x10\x91\b\"\x06\b\x92\b\x10\x92\b\"\x06\b\xd0\x0f\x10\xcf\x11\"\x06\b\x9c\x18\x10\x9f\x1f*\x14DirectE2EEModeHeader*\x1cDirectE2EECircuitTokenHeader*\xf8\x03\n" +
+	"\x13E2EEDialNonceHeader\x10\xbb\x17\"\x06\b\x91\b\x10\x91\b\"\x06\b\x92\b\x10\x92\b\"\x06\b\xd0\x0f\x10\xcf\x11\"\x06\b\x9c\x18\x10\x9f\x1f*\x14DirectE2EEModeHeader*\x1cDirectE2EECircuitTokenHeader*\x95\x04\n" +
 	"\x05Error\x12\x06\n" +
 	"\x02OK\x10\x00\x12\f\n" +
 	"\bInternal\x10\x01\x12\x15\n" +
@@ -3675,7 +3680,8 @@ const file_edge_client_proto_rawDesc = "" +
 	"\x13E2eeNoSupportedMode\x10\x12\x12\x18\n" +
 	"\x14E2eeInvalidDialNonce\x10\x13\x12\x16\n" +
 	"\x12E2eeHeaderTooLarge\x10\x14\x12\x19\n" +
-	"\x15E2eeInvalidCircuitJwt\x10\x15*8\n" +
+	"\x15E2eeInvalidCircuitJwt\x10\x15\x12\x1b\n" +
+	"\x17E2eeModeNoLongerAllowed\x10\x16*8\n" +
 	"\x0fPrecedenceValue\x12\v\n" +
 	"\aDefault\x10\x00\x12\f\n" +
 	"\bRequired\x10\x01\x12\n" +

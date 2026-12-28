@@ -186,6 +186,10 @@ func (conn *edgeHostConn) AcceptMessage(msg *channel.Message, ch edge.SdkChannel
 
 			log.Errorf("router reported hosting error: %s", err.Message)
 
+			if err.Code == edge.ErrorCodeE2eeModeNoLongerAllowed {
+				conn.eventHandler.NotifyE2eeModeNoLongerAllowed()
+			}
+
 			switch err.RetryHint {
 			case edge.RetryStartOver:
 				conn.eventHandler.NotifyStartOver()

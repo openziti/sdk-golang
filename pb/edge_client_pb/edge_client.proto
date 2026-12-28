@@ -202,6 +202,9 @@ enum Error {
   E2eeHeaderTooLarge = 20;
   // E2eeInvalidCircuitJwt: the Circuit JWT of a circuit failed a router check.
   E2eeInvalidCircuitJwt = 21;
+  // E2eeModeNoLongerAllowed: a router closed a bind because the network stopped allowing the
+  // E2EE modes it was made with.
+  E2eeModeNoLongerAllowed = 22;
 }
 
 enum PrecedenceValue {

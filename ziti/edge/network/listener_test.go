@@ -138,6 +138,8 @@ func (noopListenerEventHandler) NotifyEstablished()  {}
 func (noopListenerEventHandler) NotifyStartOver()    {}
 func (noopListenerEventHandler) NotifyNotRetriable() {}
 
+func (noopListenerEventHandler) NotifyE2eeModeNoLongerAllowed() {}
+
 func requireUpdateBind(t *testing.T, msg *channel.Message, cost *uint16, precedence *edge.Precedence) {
 	t.Helper()
 	actualCost, hasCost := msg.GetUint16Header(edge.CostHeader)

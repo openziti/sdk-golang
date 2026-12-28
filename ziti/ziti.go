@@ -3256,6 +3256,16 @@ func (event *listenerNotRetriableEvent) handle(mgr *listenerManager) {
 	}
 }
 
+// listenerE2eeModeNoLongerAllowedEvent drops the kept E2EE settings of the context. This ensures
+// that the bind that replaces the closed one offers the modes the network allows now.
+type listenerE2eeModeNoLongerAllowedEvent struct{}
+
+func (event *listenerE2eeModeNoLongerAllowedEvent) handle(mgr *listenerManager) {
+	pfxlog.Logger().WithField("service", stringz.OrEmpty(mgr.service.Name)).
+		Info("router closed a bind whose e2ee modes are no longer allowed, loading the e2ee settings again")
+	mgr.context.e2ee.forgetSettingsNow()
+}
+
 type listenerEventSender struct {
 	eventChan   chan listenerEvent
 	closeNotify <-chan struct{}
@@ -3290,6 +3300,16 @@ func (sender *listenerEventSender) NotifyNotRetriable() {
 		pfxlog.Logger().Warn("sdk context closed")
 	case <-time.After(time.Second):
 		pfxlog.Logger().Warn("timed out sending listener not-retriable event")
+	}
+}
+
+func (sender *listenerEventSender) NotifyE2eeModeNoLongerAllowed() {
+	select {
+	case sender.eventChan <- &listenerE2eeModeNoLongerAllowedEvent{}:
+	case <-sender.closeNotify:
+		pfxlog.Logger().Warn("sdk context closed")
+	case <-time.After(time.Second):
+		pfxlog.Logger().Warn("timed out sending listener e2ee-mode-no-longer-allowed event")
 	}
 }
 

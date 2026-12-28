@@ -372,4 +372,7 @@ type ListenerEventHandler interface {
 	NotifyStartOver()
 	// NotifyNotRetriable is called when the router reports a non-recoverable hosting error.
 	NotifyNotRetriable()
+	// NotifyE2eeModeNoLongerAllowed is called when the router closes a bind because the network
+	// stopped allowing the E2EE modes it was made with.
+	NotifyE2eeModeNoLongerAllowed()
 }

@@ -339,6 +339,22 @@ func Test_e2eeState(t *testing.T) {
 		require.Equal(t, 2, loader.calls)
 	})
 
+	t.Run("forgetSettingsNow loads the settings again within the recheck interval", func(t *testing.T) {
+		clock := &testClock{now: time.Now()}
+		state := &e2eeState{now: clock.Now}
+		loader := &settingsLoader{}
+		state.forgetSettings()
+		first, err := state.getSettings(loader.load)
+		require.NoError(t, err)
+		state.forgetSettingsNow()
+
+		second, err := state.getSettings(loader.load)
+
+		require.NoError(t, err)
+		require.NotSame(t, first, second)
+		require.Equal(t, 2, loader.calls)
+	})
+
 	t.Run("keeps nothing from a failed load", func(t *testing.T) {
 		state := &e2eeState{}
 		loader := &settingsLoader{err: errors.New("controller unreachable")}

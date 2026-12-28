@@ -284,6 +284,16 @@ func (self *e2eeState) forgetSettings() {
 	self.settingsForgotten = now
 }
 
+// forgetSettingsNow drops the kept E2EE settings whenever they were last dropped. It is for a
+// router that reports the settings changed.
+func (self *e2eeState) forgetSettingsNow() {
+	self.lock.Lock()
+	defer self.lock.Unlock()
+
+	self.settings = nil
+	self.settingsForgotten = self.currentTime()
+}
+
 // getKeySet returns the kept controller key set. It creates one that gets its document from
 // read when none is kept.
 func (self *e2eeState) getKeySet(read func() ([]byte, error)) *e2ee.KeySet {
