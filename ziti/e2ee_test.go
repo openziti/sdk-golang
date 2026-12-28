@@ -254,6 +254,15 @@ func Test_newE2EENegotiation(t *testing.T) {
 	})
 }
 
+// testClock returns the time a test sets.
+type testClock struct {
+	now time.Time
+}
+
+func (self *testClock) Now() time.Time {
+	return self.now
+}
+
 // settingsLoader counts the loads of E2EE settings and returns a new value for each.
 type settingsLoader struct {
 	calls int
@@ -287,6 +296,40 @@ func Test_e2eeState(t *testing.T) {
 		loader := &settingsLoader{}
 		first, err := state.getSettings(loader.load)
 		require.NoError(t, err)
+		state.forgetSettings()
+
+		second, err := state.getSettings(loader.load)
+
+		require.NoError(t, err)
+		require.NotSame(t, first, second)
+		require.Equal(t, 2, loader.calls)
+	})
+
+	t.Run("keeps the settings when they were forgotten less than the recheck interval ago", func(t *testing.T) {
+		clock := &testClock{now: time.Now()}
+		state := &e2eeState{now: clock.Now}
+		loader := &settingsLoader{}
+		state.forgetSettings()
+		first, err := state.getSettings(loader.load)
+		require.NoError(t, err)
+		clock.now = clock.now.Add(e2eeSettingsRecheckInterval - time.Millisecond)
+		state.forgetSettings()
+
+		second, err := state.getSettings(loader.load)
+
+		require.NoError(t, err)
+		require.Same(t, first, second)
+		require.Equal(t, 1, loader.calls)
+	})
+
+	t.Run("loads the settings again when they were forgotten the recheck interval ago", func(t *testing.T) {
+		clock := &testClock{now: time.Now()}
+		state := &e2eeState{now: clock.Now}
+		loader := &settingsLoader{}
+		state.forgetSettings()
+		first, err := state.getSettings(loader.load)
+		require.NoError(t, err)
+		clock.now = clock.now.Add(e2eeSettingsRecheckInterval)
 		state.forgetSettings()
 
 		second, err := state.getSettings(loader.load)

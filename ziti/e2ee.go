@@ -232,6 +232,24 @@ type e2eeState struct {
 	lock     sync.Mutex
 	settings *e2eeSettings
 	keySet   *e2ee.KeySet
+
+	// settingsForgotten is when forgetSettings last dropped the kept settings.
+	settingsForgotten time.Time
+
+	// now returns the current time. Nil means time.Now.
+	now func() time.Time
+}
+
+// e2eeSettingsRecheckInterval is the least time between two loads of the E2EE settings that
+// denied dials and binds cause.
+const e2eeSettingsRecheckInterval = 2 * time.Second
+
+// currentTime returns the time now gives, or time.Now when now is nil.
+func (self *e2eeState) currentTime() time.Time {
+	if self.now != nil {
+		return self.now()
+	}
+	return time.Now()
 }
 
 // getSettings returns the kept E2EE settings. It calls load when none are kept.
@@ -251,11 +269,19 @@ func (self *e2eeState) getSettings(load func() (*e2eeSettings, error)) (*e2eeSet
 	return settings, nil
 }
 
-// forgetSettings drops the kept E2EE settings. The next getSettings loads them again.
+// forgetSettings drops the kept E2EE settings, so the next getSettings loads them again. It
+// does nothing within e2eeSettingsRecheckInterval of the last drop, which limits how often
+// denied dials and binds make the SDK request the settings.
 func (self *e2eeState) forgetSettings() {
 	self.lock.Lock()
 	defer self.lock.Unlock()
+
+	now := self.currentTime()
+	if !self.settingsForgotten.IsZero() && now.Sub(self.settingsForgotten) < e2eeSettingsRecheckInterval {
+		return
+	}
 	self.settings = nil
+	self.settingsForgotten = now
 }
 
 // getKeySet returns the kept controller key set. It creates one that gets its document from
