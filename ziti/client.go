@@ -453,12 +453,19 @@ func isApiSessionCertificateDue(certs []*x509.Certificate, renewJitter float64, 
 		return false
 	}
 
-	renewJitter = min(max(renewJitter, 0), 1)
+	return isCertificateDue(certs[0], renewJitter, now)
+}
 
-	lifetime := certs[0].NotAfter.Sub(certs[0].NotBefore)
-	renewAt := certs[0].NotBefore.Add(lifetime*2/3 + time.Duration(float64(lifetime/6)*renewJitter))
+// isCertificateDue reports whether a certificate has reached the point in its lifetime where it should be
+// replaced. That point is between 2/3rds and 5/6ths of the certificate's lifetime. The jitter value decides
+// where: 0 is 2/3rds and 1 is 5/6ths.
+func isCertificateDue(cert *x509.Certificate, jitter float64, now time.Time) bool {
+	jitter = min(max(jitter, 0), 1)
 
-	return !now.Before(renewAt)
+	lifetime := cert.NotAfter.Sub(cert.NotBefore)
+	dueAt := cert.NotBefore.Add(lifetime*2/3 + time.Duration(float64(lifetime/6)*jitter))
+
+	return !now.Before(dueAt)
 }
 
 // nextApiSessionCertRetryDelay returns the wait before the next renewal request after a failed one: double
@@ -529,6 +536,47 @@ func (self *CtrlClient) requestApiSessionCertificate() ([]*x509.Certificate, err
 	pfxlog.Logger().Infof("new API Session Certificate: %x", sha1.Sum(certs[0].Raw))
 
 	return certs, nil
+}
+
+// ExtendCurrentIdentityAuthenticator requests a new client certificate for the given certificate
+// authenticator. It takes a certificate signing request as PEM and returns the new client certificate and CA
+// bundle. The new client certificate must be verified with ExtendVerifyCurrentIdentityAuthenticator.
+func (self *CtrlClient) ExtendCurrentIdentityAuthenticator(authenticatorId string, csrPem string) (*rest_model.IdentityExtendCerts, error) {
+	params := current_api_session.NewExtendCurrentIdentityAuthenticatorParams()
+	params.ID = authenticatorId
+	params.Extend = &rest_model.IdentityExtendEnrollmentRequest{
+		ClientCertCsr: &csrPem,
+	}
+
+	resp, err := self.API.CurrentAPISession.ExtendCurrentIdentityAuthenticator(params, self.GetCurrentApiSession())
+
+	if err != nil {
+		return nil, rest_util.WrapErr(err)
+	}
+
+	if resp.Payload == nil || resp.Payload.Data == nil {
+		return nil, errors.New("the controller returned no certificate for the authenticator extension")
+	}
+
+	return resp.Payload.Data, nil
+}
+
+// ExtendVerifyCurrentIdentityAuthenticator verifies the new client certificate returned by
+// ExtendCurrentIdentityAuthenticator. It takes that client certificate as PEM.
+func (self *CtrlClient) ExtendVerifyCurrentIdentityAuthenticator(authenticatorId string, clientCertPem string) error {
+	params := current_api_session.NewExtendVerifyCurrentIdentityAuthenticatorParams()
+	params.ID = authenticatorId
+	params.Extend = &rest_model.IdentityExtendValidateEnrollmentRequest{
+		ClientCert: &clientCertPem,
+	}
+
+	_, err := self.API.CurrentAPISession.ExtendVerifyCurrentIdentityAuthenticator(params, self.GetCurrentApiSession())
+
+	if err != nil {
+		return rest_util.WrapErr(err)
+	}
+
+	return nil
 }
 
 // GetServices will fetch the list of services that the identity of the current ApiSession has access to for dialing

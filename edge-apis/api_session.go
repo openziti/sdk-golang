@@ -75,6 +75,27 @@ type ApiSession interface {
 	// callers to determine whether legacy or OIDC-based authentication is in use.
 	GetType() ApiSessionType
 
+	// GetAuthenticatorId returns the id of the authenticator used to establish this session, or an empty
+	// string if it is not known.
+	GetAuthenticatorId() string
+
+	// IsCertExtendable returns true if this session was established with a client certificate the controller
+	// issued, which the controller can extend.
+	IsCertExtendable() bool
+
+	// IsCertExtendRequested returns true if the controller requests that the client certificate used to
+	// establish this session should be extended.
+	IsCertExtendRequested() bool
+
+	// IsCertKeyRollRequested returns true if the controller suggests that a new private key should be used
+	// when the client certificate is extended.
+	IsCertKeyRollRequested() bool
+
+	// ImproperClientCertChain returns true if the controller found the client certificate chain used to
+	// establish this session is incomplete. The value is set at authentication and does not change until
+	// re-authentication occurs.
+	ImproperClientCertChain() bool
+
 	json.Marshaler
 	json.Unmarshaler
 }
@@ -164,6 +185,35 @@ func (a *ApiSessionLegacy) GetType() ApiSessionType {
 
 func (a *ApiSessionLegacy) GetRequestHeaders() http.Header {
 	return a.RequestHeaders
+}
+
+// GetAuthenticatorId returns the authenticator id from the API Session detail.
+func (a *ApiSessionLegacy) GetAuthenticatorId() string {
+	if a.Detail == nil {
+		return ""
+	}
+
+	return stringz.OrEmpty(a.Detail.AuthenticatorID)
+}
+
+// IsCertExtendable returns the isCertExtendable value from the API Session detail.
+func (a *ApiSessionLegacy) IsCertExtendable() bool {
+	return a.Detail != nil && a.Detail.IsCertExtendable != nil && *a.Detail.IsCertExtendable
+}
+
+// IsCertExtendRequested returns the isCertExtendRequested value from the API Session detail.
+func (a *ApiSessionLegacy) IsCertExtendRequested() bool {
+	return a.Detail != nil && a.Detail.IsCertExtendRequested
+}
+
+// IsCertKeyRollRequested returns the isCertKeyRollRequested value from the API Session detail.
+func (a *ApiSessionLegacy) IsCertKeyRollRequested() bool {
+	return a.Detail != nil && a.Detail.IsCertKeyRollRequested
+}
+
+// ImproperClientCertChain returns the improperClientCertChain value from the API Session detail.
+func (a *ApiSessionLegacy) ImproperClientCertChain() bool {
+	return a.Detail != nil && a.Detail.ImproperClientCertChain
 }
 
 func (a *ApiSessionLegacy) RequiresRouterTokenUpdate() bool {
@@ -316,6 +366,45 @@ func (a *ApiSessionOidc) GetId() string {
 	}
 
 	return claims.ApiSessionId
+}
+
+// GetAuthenticatorId returns the z_authid claim of the access token.
+func (a *ApiSessionOidc) GetAuthenticatorId() string {
+	claims, err := a.GetAccessClaims()
+
+	if err != nil {
+		return ""
+	}
+
+	return claims.AuthenticatorId
+}
+
+// IsCertExtendable returns the z_ice claim of the access token.
+func (a *ApiSessionOidc) IsCertExtendable() bool {
+	claims, err := a.GetAccessClaims()
+
+	return err == nil && claims.IsCertExtendable
+}
+
+// IsCertExtendRequested returns the z_cer claim of the access token.
+func (a *ApiSessionOidc) IsCertExtendRequested() bool {
+	claims, err := a.GetAccessClaims()
+
+	return err == nil && claims.IsCertExtendRequested
+}
+
+// IsCertKeyRollRequested returns the z_ckrr claim of the access token.
+func (a *ApiSessionOidc) IsCertKeyRollRequested() bool {
+	claims, err := a.GetAccessClaims()
+
+	return err == nil && claims.IsCertKeyRollRequested
+}
+
+// ImproperClientCertChain returns the z_iccc claim of the access token.
+func (a *ApiSessionOidc) ImproperClientCertChain() bool {
+	claims, err := a.GetAccessClaims()
+
+	return err == nil && claims.ImproperClientCertChain
 }
 
 func (a *ApiSessionOidc) GetIdentityName() string {

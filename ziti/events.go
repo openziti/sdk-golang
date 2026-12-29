@@ -25,6 +25,17 @@ import (
 	"github.com/openziti/sdk-golang/v2/ziti/edge"
 )
 
+// AuthenticatorCertExtendedEvent has the PEM values the controller returned when the context extended its
+// client certificate.
+type AuthenticatorCertExtendedEvent struct {
+	// ClientCertPem is the new client certificate chain as PEM.
+	ClientCertPem string
+
+	// CaPem is the CA bundle the controller returned as PEM. It is empty if the controller did not return a
+	// CA bundle.
+	CaPem string
+}
+
 // DialEvent describes one dial attempt: which protocol it took (or attempted),
 // why, where it went, and how it ended. A dial that falls back and retries emits
 // one event per attempt, so fallback sequences are observable.
@@ -154,6 +165,17 @@ const (
 	// 2) apiUrls []*urls.URL - the URLs of the API for the available controllers
 	EventControllerUrlsUpdated = events.EventName("controller-urls-updated")
 
+	// EventAuthenticatorCertExtended is emitted after the context extends its client certificate. The context
+	// uses the new client certificate and CA bundle and does not persist them. Because the controller no
+	// longer accepts the previous client certificate, the listener must persist the new certificates and CA
+	// bundle. Contexts do not extend their client certificate unless a listener is registered for this event.
+	//
+	// Arguments:
+	// 1) Context - the context that triggered the listener
+	// 2) event AuthenticatorCertExtendedEvent - the new client certificate and the CA bundle the controller
+	//    returned
+	EventAuthenticatorCertExtended = events.EventName("authenticator-cert-extended")
+
 	// EventDial is emitted once per dial attempt, successful or not, after the
 	// attempt completes. Listeners are invoked synchronously on the dialing
 	// goroutine and should not block.
@@ -269,6 +291,13 @@ type Eventer interface {
 	// The API Session detail provided to the listener may be nil. If it is not nil, the API Session detail is the
 	// now expired API Session.
 	AddAuthenticationStateUnauthenticatedListener(func(Context, edge_apis.ApiSession)) func()
+
+	// AddAuthenticatorCertExtendedListener adds an event listener for the EventAuthenticatorCertExtended event
+	// and returns a function to remove the listener. The event is emitted after the context extends its client
+	// certificate. The AuthenticatorCertExtendedEvent provided has the new client certificate and the CA bundle
+	// as PEM. The listener must persist the new certificates and CA bundle. Contexts do not extend their
+	// client certificate unless a listener is registered for this event.
+	AddAuthenticatorCertExtendedListener(func(Context, AuthenticatorCertExtendedEvent)) func()
 
 	// AddListener is an alias for .On(eventName, listener).
 	AddListener(events.EventName, ...events.Listener)

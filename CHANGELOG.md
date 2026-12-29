@@ -128,9 +128,20 @@
       capability bits advertised in the `Capabilities` header, currently `EOF`), `XgControl` (the
       control message types) and `XgControlHeader` (the control message header ids).
 
+* SDK contexts now extend their client certificate when the controller requests it or at a
+  random point between 2/3rds and 5/6ths of its lifetime. Extension only occurs when the proper
+  event listener is registered for the newly added event `EventAuthenticatorCertExtended`. This
+  listener must persist the certificate and CA bundle provided. After an extension the
+  controller will no longer accept the previous certificate.
+
+  Only certificates issued by the OpenZiti network can be extended. Key rolls requested by the
+  controller are not supported at this time and will result in an extension with the current
+  key.
+
 ## Issues Fixed and Dependency Updates
 
 * github.com/openziti/sdk-golang/v2: [v1.8.0 -> v2.0.0](https://github.com/openziti/sdk-golang/compare/v1.8.0...v2.0.0)
+    * [Issue #1095](https://github.com/openziti/sdk-golang/issues/1095) - Support controller signaled and lifetime cert extension
     * [Issue #1101](https://github.com/openziti/sdk-golang/issues/1101) - SDK doesn't renew API session certificates
     * [Issue #1074](https://github.com/openziti/sdk-golang/issues/1074) - Legacy conn with a slow reader blocks every connection on its router channel
     * [Issue #1052](https://github.com/openziti/sdk-golang/issues/1052) - Hosting listener blocks when a hosting connection closes with a full accept queue
