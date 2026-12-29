@@ -288,6 +288,15 @@ type ContextImpl struct {
 	identityCachedAt time.Time
 
 	listenerManagers cmap.ConcurrentMap[string, *listenerManager]
+
+	// certExtendLock allows one client certificate extension at a time and guards certExtendedApiSessionId,
+	// the id of the API Session the last extension ran for.
+	certExtendLock           sync.Mutex
+	certExtendedApiSessionId string
+
+	// certExtendJitter is a random value from 0 to 1 that decides where between 2/3rds and 5/6ths of its
+	// lifetime the client certificate is extended.
+	certExtendJitter float64
 }
 
 func (context *ContextImpl) GetActiveDialServices() []*rest_model.ServiceDetail {
@@ -655,6 +664,24 @@ func (context *ContextImpl) AddAuthenticationStateUnauthenticatedListener(handle
 
 	return func() {
 		context.RemoveListener(EventAuthenticationStateUnauthenticated, listener)
+	}
+}
+
+func (context *ContextImpl) AddAuthenticatorCertExtendedListener(handler func(Context, AuthenticatorCertExtendedEvent)) func() {
+	listener := func(args ...interface{}) {
+		event, ok := args[0].(AuthenticatorCertExtendedEvent)
+
+		if !ok {
+			pfxlog.Logger().Fatalf("could not convert args[0] to %T was %T", event, args[0])
+		}
+
+		handler(context, event)
+	}
+
+	context.AddListener(EventAuthenticatorCertExtended, listener)
+
+	return func() {
+		context.RemoveListener(EventAuthenticatorCertExtended, listener)
 	}
 }
 
@@ -1298,6 +1325,8 @@ func (context *ContextImpl) runRefreshes() {
 				if updateErr != nil {
 					pfxlog.Logger().WithError(updateErr).Warn("error updating current api session token on edge routers")
 				}
+
+				go context.extendCertAuthenticator(newApiSession)
 			}
 
 		case <-svcRefreshTimer:
@@ -1597,6 +1626,7 @@ func (context *ContextImpl) RefreshApiSession() (error, error) {
 	newApiSession, err := context.CtrlClt.Refresh()
 	if err == nil {
 		updateErrs := context.updateTokenOnAllErs(newApiSession)
+		go context.extendCertAuthenticator(newApiSession)
 		return nil, updateErrs
 	}
 
@@ -1676,6 +1706,8 @@ func (context *ContextImpl) onFullAuth(apiSession apis.ApiSession) error {
 	})
 
 	context.Emit(EventAuthenticationStateFull, apiSession)
+
+	go context.extendCertAuthenticator(apiSession)
 
 	// Fetch services via polling only if a push subscription is not already
 	// active. When push is active, the router delivers service state directly.

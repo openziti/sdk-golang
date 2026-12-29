@@ -28,6 +28,7 @@ package ziti
 import (
 	"errors"
 	"fmt"
+	"math/rand"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -99,6 +100,7 @@ func NewContextWithOpts(cfg *Config, options *Options) (Context, error) {
 		activeBinds:           cmap.New[*rest_model.ServiceDetail](),
 		activeDials:           cmap.New[*rest_model.ServiceDetail](),
 		listenerManagers:      cmap.New[*listenerManager](),
+		certExtendJitter:      rand.Float64(),
 	}
 
 	if newContext.maxDefaultConnections < 1 {

@@ -20,17 +20,23 @@ type ServiceAccessClaims struct {
 }
 
 // ApiAccessClaims represents the JWT claims for API session access tokens, including
-// identity attributes, administrative status, and configuration bindings.
+// identity attributes, administrative status, configuration bindings, and the state of the certificate
+// authenticator used to authenticate.
 type ApiAccessClaims struct {
 	jwt.RegisteredClaims
-	ApiSessionId     string   `json:"z_asid,omitempty"`
-	ExternalId       string   `json:"z_eid,omitempty"`
-	IsAdmin          bool     `json:"z_ia,omitempty"`
-	ConfigTypes      []string `json:"z_ct,omitempty"`
-	ApplicationId    string   `json:"z_aid,omitempty"`
-	Type             string   `json:"z_t"`
-	CertFingerprints []string `json:"z_cfs"`
-	Scopes           []string `json:"scopes,omitempty"`
+	ApiSessionId            string   `json:"z_asid,omitempty"`
+	ExternalId              string   `json:"z_eid,omitempty"`
+	IsAdmin                 bool     `json:"z_ia,omitempty"`
+	ConfigTypes             []string `json:"z_ct,omitempty"`
+	ApplicationId           string   `json:"z_aid,omitempty"`
+	Type                    string   `json:"z_t"`
+	CertFingerprints        []string `json:"z_cfs"`
+	Scopes                  []string `json:"scopes,omitempty"`
+	IsCertExtendable        bool     `json:"z_ice"`
+	AuthenticatorId         string   `json:"z_authid,omitempty"`
+	IsCertExtendRequested   bool     `json:"z_cer"`
+	IsCertKeyRollRequested  bool     `json:"z_ckrr"`
+	ImproperClientCertChain bool     `json:"z_iccc"`
 }
 
 var _ jwt.Claims = (*IdClaims)(nil)
