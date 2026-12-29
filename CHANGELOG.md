@@ -101,6 +101,18 @@
   The supported E2EE modes are `tls13` and `libsodium`. Inspecting a connection now
   shows which E2EE mode it is using.
 
+  E2EE handshakes that do not complete within 10 seconds will result in a dial failure. This
+  timeout can be changed with `Options.E2EEHandshakeTimeout`.
+
+  Dials and binds that fail due to E2EE now return errors that can be checked with `errors.Is`:
+
+    * `edge.ErrE2eeNoCommonMode` - the dialer and the host do not share an allowed E2EE mode
+    * `edge.ErrE2eeNoSupportedMode` - the network does not allow any of the E2EE modes that were sent
+    * `edge.ErrE2eeLegacyNotAllowed` - Legacy E2EE was required and the network does not allow it
+    * `edge.ErrE2eeInvalidCircuitJwt` - a router rejected the E2EE JWT the controller issued for the connection
+    * `edge.ErrE2eeModeNoLongerAllowed` - a router stopped hosting because the E2EE mode in use is no
+      longer allowed. SDK contexts will automatically host again using an allowed mode.
+
 * `CtrlClient.GetServiceEdgeRouters(serviceId)` — thin wrapper on the sessionless service-ER
   endpoint. Used internally by the new dial path.
 * `ContextImpl.serviceEdgeRouters` — per-service ER cache, refreshed on the same cadence as the
