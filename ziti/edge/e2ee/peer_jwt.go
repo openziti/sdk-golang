@@ -47,13 +47,14 @@ const (
 	// PeerRoleTerminator is the z_role claim of a host's peer-signed JWT.
 	PeerRoleTerminator = "terminator"
 
-	// MaxChainCertificates is the most certificates a certificate chain holds, leaf included.
+	// MaxChainCertificates is the maximum number of certificates in a certificate chain, leaf
+	// included.
 	MaxChainCertificates = 8
 
-	// MaxChainBytes is the most bytes the certificates of a chain add up to, leaf included.
+	// MaxChainBytes is the maximum total size of the certificates in a chain, leaf included.
 	MaxChainBytes = 32 * 1024
 
-	// PeerPublicKeyBytes is the size of the X25519 public key a peer-signed JWT carries.
+	// PeerPublicKeyBytes is the size of the X25519 public key in a peer-signed JWT.
 	PeerPublicKeyBytes = 32
 
 	peerJwtChainHeader = "x5c"
@@ -77,7 +78,7 @@ type PeerClaims struct {
 	// PublicKey is the signer's X25519 public key, base64url encoded.
 	PublicKey string `json:"z_pub"`
 
-	// PeerPublicKey is the dialer's PublicKey, returned by a host. A dialer leaves it empty.
+	// PeerPublicKey is the dialer's PublicKey, returned by a host. It is empty for a dialer.
 	PeerPublicKey string `json:"z_ppub,omitempty"`
 
 	// DialNonce is the dial nonce of the circuit.
@@ -159,8 +160,8 @@ func CheckChainLimit(chain [][]byte) error {
 	return nil
 }
 
-// SignPeerJwt returns a peer-signed JWT for content, signed with the private key of cert and
-// carrying the chain of cert in its x5c header.
+// SignPeerJwt returns a peer-signed JWT signed with the private key of the given certificate.
+// The certificate chain is included in the x5c header.
 func SignPeerJwt(cert *tls.Certificate, content *PeerJwt) (string, error) {
 	if cert == nil || len(cert.Certificate) == 0 {
 		return "", NewError(LocalCryptoProviderError, errors.New("no certificate to sign the peer-signed JWT with"))
@@ -318,17 +319,16 @@ type PeerJwtCheck struct {
 	// DialNonce is the dial nonce of the circuit.
 	DialNonce string
 
-	// PublicKey is the X25519 public key the endpoint sent, which a host returns. A host that
-	// checks a dialer's JWT leaves it empty.
+	// PublicKey is the X25519 public key the endpoint sent, which a host returns. It is empty
+	// when a host checks a dialer's JWT.
 	PublicKey []byte
 
 	// Now is the time to validate the JWT and its certificate chain at.
 	Now time.Time
 }
 
-// VerifyPeerJwt verifies a peer-signed JWT: the certificate chain in its x5c header, its
-// signature by the leaf of that chain, its registered claims, and its claims against check. It
-// returns the claims. Every failure is an Error.
+// VerifyPeerJwt verifies a peer-signed JWT against the given PeerJwtCheck and returns its
+// claims. Failures are returned as an Error.
 func VerifyPeerJwt(token string, check *PeerJwtCheck) (*PeerClaims, error) {
 	if token == "" {
 		return nil, NewError(PeerTokenMissing, errors.New("no peer-signed JWT"))
@@ -420,9 +420,9 @@ func VerifyPeerJwt(token string, check *PeerJwtCheck) (*PeerClaims, error) {
 	return claims, nil
 }
 
-// verifyPeerChain verifies a peer's certificate chain, leaf first: the leaf carries the usage
-// for role, the side of the circuit the peer is on, and chains to roots at now. A failure is an
-// Error named PeerCertificateInvalid.
+// verifyPeerChain verifies that a peer's certificate chain has the extended key usage for the
+// peer's role and chains to the root certificates. Failures are returned as an Error named
+// PeerCertificateInvalid.
 func verifyPeerChain(chain []*x509.Certificate, roots *x509.CertPool, role Role, now time.Time) error {
 	if roots == nil {
 		return NewError(PeerCertificateInvalid, errors.New("no network root certificates to verify the peer with"))
@@ -456,8 +456,8 @@ func verifyPeerChain(chain []*x509.Certificate, roots *x509.CertPool, role Role,
 	return nil
 }
 
-// checkPeerIdentity checks that leaf names peer, the endpoint the Circuit JWT names. A failure
-// is an Error named PeerIdentityMismatch.
+// checkPeerIdentity checks that the peer's certificate names the endpoint the Circuit JWT
+// names. Failures are returned as an Error named PeerIdentityMismatch.
 func checkPeerIdentity(leaf *x509.Certificate, trustDomains []string, peer string) error {
 	named, err := CertificateEndpoint(leaf, trustDomains)
 	if err != nil {
@@ -469,9 +469,8 @@ func checkPeerIdentity(leaf *x509.Certificate, trustDomains []string, peer strin
 	return nil
 }
 
-// verifyPeerJwtChain checks the typ header of a peer-signed JWT and verifies the certificate
-// chain in its x5c header: the chain limit, the chain to check.Roots, the usage for the peer's
-// role, and that the signing method fits the leaf key. It returns the leaf.
+// verifyPeerJwtChain verifies the typ header and the x5c certificate chain of a peer-signed JWT
+// and returns the leaf certificate.
 func verifyPeerJwtChain(token *jwt.Token, check *PeerJwtCheck) (*x509.Certificate, error) {
 	if typ, _ := token.Header[peerJwtTypeHeader].(string); typ != PeerJwtType {
 		return nil, newErrorf(PeerTokenMissing, "the JWT type is %q, expected %q", typ, PeerJwtType)

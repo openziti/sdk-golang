@@ -84,8 +84,8 @@ type edgeHostConn struct {
 	// when crypto is enabled. Used during client connection handshake.
 	keyPair *kx.KeyPair
 
-	// e2eeOffer is the E2EE offer this connection sent on its bind. Each dial request is
-	// checked against it. Nil when the bind negotiates no E2EE mode.
+	// e2eeOffer is the e2ee.Offer this connection sent on its bind. Each dial request is
+	// checked against it. It is nil when the bind does not negotiate an E2EE mode.
 	e2eeOffer *e2ee.Offer
 
 	// data stores arbitrary service-level context information that can be

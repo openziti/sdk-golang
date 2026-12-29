@@ -56,12 +56,10 @@ type e2eeSettings struct {
 	// trustDomains holds the network's SPIFFE trust domains.
 	trustDomains []string
 
-	// allowedModes holds the e2ee.allowedModes network setting, in the network's order of
-	// precedence. It is nil when the controller does not publish the setting.
+	// allowedModes holds the e2ee.allowedModes network setting, in order of precedence.
 	allowedModes []string
 
-	// allowLegacy holds the e2ee.allowLegacy network setting. It is true when the controller
-	// does not publish the setting.
+	// allowLegacy holds the e2ee.allowLegacy network setting.
 	allowLegacy bool
 }
 
@@ -110,8 +108,7 @@ func newE2EESettings(version *rest_model.Version) (*e2eeSettings, error) {
 	return result, nil
 }
 
-// supportedModes returns the modes in implemented that the network allows, in the order of
-// implemented. It returns nil when controllerCapable is false.
+// supportedModes returns the given modes that the network allows, in the order given.
 func (self *e2eeSettings) supportedModes(implemented []string) []string {
 	if !self.controllerCapable {
 		return nil
@@ -126,10 +123,8 @@ func (self *e2eeSettings) supportedModes(implemented []string) []string {
 	return result
 }
 
-// e2eeCertificate returns the certificate this client presents for E2EE. It returns the
-// certificate of the credentials when that is usable for E2EE. Otherwise it returns the API
-// Session Certificate, requesting one when none is stored. It returns an error when neither is
-// usable.
+// e2eeCertificate returns the certificate this client presents for E2EE: the certificate of the
+// credentials when it is usable for E2EE, otherwise the API Session Certificate.
 func (self *CtrlClient) e2eeCertificate(settings *e2eeSettings, now time.Time) (*tls.Certificate, error) {
 	apiSession := self.GetCurrentApiSession()
 	if apiSession == nil {
@@ -165,7 +160,8 @@ func (self *CtrlClient) e2eeCertificate(settings *e2eeSettings, now time.Time) (
 	return cert, nil
 }
 
-// checkUsableTlsCertificate applies e2ee.CheckUsableCertificate to the chain of cert.
+// checkUsableTlsCertificate reports why a tls.Certificate cannot be used for E2EE. See
+// e2ee.CheckUsableCertificate for details.
 func checkUsableTlsCertificate(cert *tls.Certificate, roots *x509.CertPool, trustDomains []string, endpoint string, now time.Time) error {
 	chain := make([]*x509.Certificate, 0, len(cert.Certificate))
 	for _, der := range cert.Certificate {
@@ -180,7 +176,7 @@ func checkUsableTlsCertificate(cert *tls.Certificate, roots *x509.CertPool, trus
 }
 
 // readControllerKeySet returns the JSON Web Key Set document of a controller in the transport
-// pool. It trusts the controller by the TLS configuration of the client.
+// pool.
 func (self *CtrlClient) readControllerKeySet() ([]byte, error) {
 	result, err := self.AuthEnabledApi.GetClientTransportPool().TryTransportForF(func(transport *apis.ApiClientTransport) (any, error) {
 		return readKeySetDocument(self.HttpClient, "https://"+transport.ApiUrl.Host+controllerKeySetPath)
@@ -192,7 +188,7 @@ func (self *CtrlClient) readControllerKeySet() ([]byte, error) {
 	return result.([]byte), nil
 }
 
-// readKeySetDocument returns the body of a GET of keySetUrl, up to controllerKeySetSizeLimit.
+// readKeySetDocument requests the JSON Web Key Set document at the given URL and returns it.
 func readKeySetDocument(client *http.Client, keySetUrl string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), controllerKeySetTimeout)
 	defer cancel()
@@ -233,18 +229,18 @@ type e2eeState struct {
 	settings *e2eeSettings
 	keySet   *e2ee.KeySet
 
-	// settingsForgotten is when forgetSettings last dropped the kept settings.
+	// settingsForgotten is the time forgetSettings last cleared the cached settings.
 	settingsForgotten time.Time
 
-	// now returns the current time. Nil means time.Now.
+	// now returns the current time. Defaults to time.Now.
 	now func() time.Time
 }
 
-// e2eeSettingsRecheckInterval is the least time between two loads of the E2EE settings that
-// denied dials and binds cause.
+// e2eeSettingsRecheckInterval is the minimum time between reloads of the E2EE settings caused by
+// denied dials and binds.
 const e2eeSettingsRecheckInterval = 2 * time.Second
 
-// currentTime returns the time now gives, or time.Now when now is nil.
+// currentTime returns the current time.
 func (self *e2eeState) currentTime() time.Time {
 	if self.now != nil {
 		return self.now()
@@ -252,7 +248,7 @@ func (self *e2eeState) currentTime() time.Time {
 	return time.Now()
 }
 
-// getSettings returns the kept E2EE settings. It calls load when none are kept.
+// getSettings returns the cached E2EE settings and loads them first if needed.
 func (self *e2eeState) getSettings(load func() (*e2eeSettings, error)) (*e2eeSettings, error) {
 	self.lock.Lock()
 	defer self.lock.Unlock()
@@ -269,9 +265,7 @@ func (self *e2eeState) getSettings(load func() (*e2eeSettings, error)) (*e2eeSet
 	return settings, nil
 }
 
-// forgetSettings drops the kept E2EE settings, so the next getSettings loads them again. It
-// does nothing within e2eeSettingsRecheckInterval of the last drop, which limits how often
-// denied dials and binds make the SDK request the settings.
+// forgetSettings clears the cached E2EE settings at most once per e2eeSettingsRecheckInterval.
 func (self *e2eeState) forgetSettings() {
 	self.lock.Lock()
 	defer self.lock.Unlock()
@@ -284,8 +278,8 @@ func (self *e2eeState) forgetSettings() {
 	self.settingsForgotten = now
 }
 
-// forgetSettingsNow drops the kept E2EE settings whenever they were last dropped. It is for a
-// router that reports the settings changed.
+// forgetSettingsNow clears the cached E2EE settings. It is used when a router reports that the
+// settings changed.
 func (self *e2eeState) forgetSettingsNow() {
 	self.lock.Lock()
 	defer self.lock.Unlock()
@@ -294,8 +288,7 @@ func (self *e2eeState) forgetSettingsNow() {
 	self.settingsForgotten = self.currentTime()
 }
 
-// getKeySet returns the kept controller key set. It creates one that gets its document from
-// read when none is kept.
+// getKeySet returns the controller key set and creates it first if needed.
 func (self *e2eeState) getKeySet(read func() ([]byte, error)) *e2ee.KeySet {
 	self.lock.Lock()
 	defer self.lock.Unlock()
@@ -306,18 +299,16 @@ func (self *e2eeState) getKeySet(read func() ([]byte, error)) *e2ee.KeySet {
 	return self.keySet
 }
 
-// isE2EESettingsDenial reports whether err is a denial that an edge router or a controller
-// gives an endpoint whose E2EE settings differ from the network's.
+// isE2EESettingsDenial reports whether a dial or a bind was denied because the E2EE settings it
+// used differ from the network's.
 func isE2EESettingsDenial(err error) bool {
 	return errors.Is(err, edge.ErrE2eeNoSupportedMode) ||
 		errors.Is(err, edge.ErrE2eeNoCommonMode) ||
 		errors.Is(err, edge.ErrE2eeLegacyNotAllowed)
 }
 
-// newE2EENegotiation returns what a dial or a bind of the service offers for E2EE. It offers
-// the implemented modes the network allows when cert is not nil, and no modes otherwise. It
-// returns nil when the controller does not implement E2EE. The handshake timeout comes from
-// options.
+// newE2EENegotiation returns the e2ee.Negotiation for a dial or a bind of the service. It returns
+// nil when the controller does not implement E2EE.
 func newE2EENegotiation(settings *e2eeSettings, implemented []string, serviceId string, identityId string, cert *tls.Certificate, roots *x509.CertPool, keyfunc jwt.Keyfunc, options *Options) *e2ee.Negotiation {
 	if !settings.controllerCapable {
 		return nil
@@ -341,8 +332,8 @@ func newE2EENegotiation(settings *e2eeSettings, implemented []string, serviceId 
 	return negotiation
 }
 
-// limitE2EEModes returns the modes of implemented that requested lists, in the order of
-// implemented. It returns implemented when requested is empty.
+// limitE2EEModes returns the implemented modes that are also requested. Every implemented mode
+// is returned when no modes are requested.
 func limitE2EEModes(implemented []string, requested []string) []string {
 	if len(requested) == 0 {
 		return implemented
@@ -358,9 +349,7 @@ func limitE2EEModes(implemented []string, requested []string) []string {
 }
 
 // checkRequestedE2EEModes returns an error that matches edge.ErrE2eeNoSupportedMode when a dial
-// or a bind of service is limited to the requested modes and negotiation offers none of them.
-// This ensures that a dial or a bind limited to some E2EE modes does not run Legacy E2EE because
-// none of them can be offered.
+// or a bind is limited to the requested E2EE modes and cannot use any of them.
 func checkRequestedE2EEModes(negotiation *e2ee.Negotiation, requested []string, service *rest_model.ServiceDetail) error {
 	if negotiation == nil || len(requested) == 0 || len(negotiation.SupportedModes) > 0 {
 		return nil
@@ -374,11 +363,9 @@ func checkRequestedE2EEModes(negotiation *e2ee.Negotiation, requested []string, 
 	}
 }
 
-// e2eeNegotiation returns what a dial or a bind of service offers for E2EE. A requested that is
-// not empty limits the modes offered to the ones it lists. It returns nil, which leaves the dial
-// or bind on Legacy E2EE, when this SDK implements no mode, when the controller does not
-// implement E2EE, and when the E2EE settings cannot be read. It returns an error when requested
-// is not empty and none of its modes can be offered.
+// e2eeNegotiation returns the e2ee.Negotiation for a dial or a bind of the service, limited to
+// the requested E2EE modes when any are given. The dial or bind uses Legacy E2EE when it returns
+// nil.
 func (context *ContextImpl) e2eeNegotiation(service *rest_model.ServiceDetail, requested []string) (*e2ee.Negotiation, error) {
 	if len(implementedE2EEModes) == 0 || context.CtrlClt == nil {
 		return nil, nil
@@ -436,7 +423,6 @@ func (context *ContextImpl) currentE2EERoots() *x509.CertPool {
 }
 
 // loadE2EESettings requests the controller's version and returns the E2EE settings it reports.
-// Every call sends a request.
 func (self *CtrlClient) loadE2EESettings() (*e2eeSettings, error) {
 	result, err := self.API.Informational.ListVersion(informational.NewListVersionParams())
 	if err != nil {

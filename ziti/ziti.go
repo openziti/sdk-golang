@@ -2079,8 +2079,8 @@ func (context *ContextImpl) listenSession(service *rest_model.ServiceDetail, opt
 
 // getEdgeRouterConn picks the best router connection for a dial from the supplied ER list.
 // If the list is empty, refresh() is called once to try to obtain a non-empty list (e.g. for
-// a newly-created session). Returns an error if no ER can be reached before ctx expires. With
-// preferE2EE, a connected router that implements E2EE is picked over one that does not.
+// a newly-created session). Returns an error if no ER can be reached before ctx expires.
+// Connected routers that implement E2EE are picked first when preferE2EE is true.
 func (context *ContextImpl) getEdgeRouterConn(ctx gocontext.Context, ers []*rest_model.SessionEdgeRouter, refresh func() ([]*rest_model.SessionEdgeRouter, error), preferE2EE bool) (edge.RouterConn, error) {
 	logger := pfxlog.Logger()
 
@@ -3265,8 +3265,7 @@ func (event *listenerNotRetriableEvent) handle(mgr *listenerManager) {
 	}
 }
 
-// listenerE2eeModeNoLongerAllowedEvent drops the kept E2EE settings of the context. This ensures
-// that the bind that replaces the closed one offers the modes the network allows now.
+// listenerE2eeModeNoLongerAllowedEvent clears the cached E2EE settings of the context.
 type listenerE2eeModeNoLongerAllowedEvent struct{}
 
 func (event *listenerE2eeModeNoLongerAllowedEvent) handle(mgr *listenerManager) {

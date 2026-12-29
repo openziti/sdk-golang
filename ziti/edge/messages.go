@@ -148,16 +148,16 @@ const (
 	InitiatorLocalAddressHeader   = int32(edge_client_pb.HeaderId_InitiatorLocalAddress)
 	InitiatorRemoteAddressHeader  = int32(edge_client_pb.HeaderId_InitiatorRemoteAddress)
 
-	// E2EESupportedModesHeader carries the E2EE mode names the sender supports, separated by
-	// commas. Sent on Connect and Bind.
+	// E2EESupportedModesHeader has the E2EE mode names the sender supports, separated by
+	// commas. It is sent on Connect and Bind.
 	E2EESupportedModesHeader = int32(edge_client_pb.HeaderId_E2EESupportedModesHeader)
-	// E2EEDeterminedModeHeader carries the E2EE mode the controller picked. Received on Dial
+	// E2EEDeterminedModeHeader has the E2EE mode the controller picked. It is received on Dial
 	// and StateConnected.
 	E2EEDeterminedModeHeader = int32(edge_client_pb.HeaderId_E2EEDeterminedModeHeader)
-	// E2EECircuitJWTHeader carries the controller-signed Circuit JWT. Received on Dial and
+	// E2EECircuitJWTHeader has the controller-signed Circuit JWT. It is received on Dial and
 	// StateConnected.
 	E2EECircuitJWTHeader = int32(edge_client_pb.HeaderId_E2EECircuitJWTHeader)
-	// E2EEDialNonceHeader carries the dial nonce. Sent on Connect.
+	// E2EEDialNonceHeader has the dial nonce. It is sent on Connect.
 	E2EEDialNonceHeader = int32(edge_client_pb.HeaderId_E2EEDialNonceHeader)
 
 	// E2EEPeerDataHeaderMin and E2EEPeerDataHeaderMax bound the header ids an SDK can use for

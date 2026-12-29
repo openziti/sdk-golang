@@ -38,7 +38,7 @@ type testCa struct {
 	key  *ecdsa.PrivateKey
 }
 
-// newTestCa returns a certificate authority named name. A nil parent makes it self-signed.
+// newTestCa returns a certificate authority signed by parent, or self-signed when parent is nil.
 func newTestCa(name string, parent *testCa) (*testCa, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -73,8 +73,7 @@ func newTestCa(name string, parent *testCa) (*testCa, error) {
 	return &testCa{cert: cert, key: key}, nil
 }
 
-// newLeaf returns a certificate signed by ca that carries uris as URI SANs and usages as its
-// extended key usages.
+// newLeaf returns a certificate signed by ca with the given URI SANs and extended key usages.
 func (ca *testCa) newLeaf(uris []string, usages []x509.ExtKeyUsage) (*x509.Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

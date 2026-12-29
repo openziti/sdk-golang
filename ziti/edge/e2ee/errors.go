@@ -21,15 +21,15 @@ import (
 	"fmt"
 )
 
-// ErrorName names an E2EE failure an endpoint raises itself.
+// ErrorName is the name of an E2EE failure detected by an endpoint.
 type ErrorName string
 
 const (
-	// PeerCertificateMissing means the peer presented no certificate.
+	// PeerCertificateMissing means the peer did not present a certificate.
 	PeerCertificateMissing ErrorName = "peer_certificate_missing"
 
-	// PeerCertificateInvalid means the peer's certificate chain failed to parse, is over the
-	// chain limit, does not chain to the network, or lacks the usage for the peer's role.
+	// PeerCertificateInvalid means the peer's certificate chain failed to parse, exceeds the
+	// chain limit, does not chain to the network, or is missing the usage for the peer's role.
 	PeerCertificateInvalid ErrorName = "peer_certificate_invalid"
 
 	// PeerIdentityMismatch means the SPIFFE ID of the peer's certificate is not the endpoint the
@@ -50,30 +50,30 @@ const (
 	// PeerTokenTimeout means the peer-signed JWT did not arrive within the handshake timeout.
 	PeerTokenTimeout ErrorName = "peer_token_timeout"
 
-	// LocalCertificateChainTooLarge means the endpoint's own certificate chain is over the chain
+	// LocalCertificateChainTooLarge means the endpoint's own certificate chain exceeds the chain
 	// limit.
 	LocalCertificateChainTooLarge ErrorName = "local_certificate_chain_too_large"
 
 	// LocalCryptoProviderError means a local cryptographic operation failed.
 	LocalCryptoProviderError ErrorName = "local_crypto_provider_error"
 
-	// MeshTransportError means the circuit failed underneath the handshake.
+	// MeshTransportError means the circuit failed during the handshake.
 	MeshTransportError ErrorName = "mesh_transport_error"
 
-	// TlsVersionNotSupported means the peer will not do TLS 1.3.
+	// TlsVersionNotSupported means the peer does not support TLS 1.3.
 	TlsVersionNotSupported ErrorName = "tls_version_not_supported"
 
-	// TlsCipherNotSupported means the endpoints share no acceptable cipher suite.
+	// TlsCipherNotSupported means the endpoints do not share an acceptable cipher suite.
 	TlsCipherNotSupported ErrorName = "tls_cipher_not_supported"
 
-	// TlsAlpnMismatch means the dialer's ALPN value does not carry the dialer and the dial nonce
+	// TlsAlpnMismatch means the dialer's ALPN value does not have the dialer and the dial nonce
 	// the Circuit JWT names.
 	TlsAlpnMismatch ErrorName = "tls_alpn_mismatch"
 
 	// TlsHandshakeTimeout means the TLS handshake did not finish within the handshake timeout.
 	TlsHandshakeTimeout ErrorName = "tls_handshake_timeout"
 
-	// TlsProtocolError means a fatal TLS protocol violation.
+	// TlsProtocolError means a fatal TLS protocol violation occurred.
 	TlsProtocolError ErrorName = "tls_protocol_error"
 
 	// TlsRecordAuthenticationFailed means a TLS record failed its authentication.
@@ -84,7 +84,7 @@ const (
 	TlsUncleanShutdown ErrorName = "tls_unclean_shutdown"
 )
 
-// Error is an E2EE failure an endpoint raises itself. It is never sent to the peer.
+// Error is an E2EE failure detected by an endpoint. It is not sent to the peer.
 type Error struct {
 	// Name classifies the failure.
 	Name ErrorName
@@ -107,13 +107,13 @@ func (self *Error) Unwrap() error {
 	return self.Err
 }
 
-// NewError returns an Error named name with err as its cause.
+// NewError returns an Error with the given name and cause.
 func NewError(name ErrorName, err error) *Error {
 	return &Error{Name: name, Err: err}
 }
 
-// NameOf returns the name of the first Error in the chain of err, or an empty name when the
-// chain holds none.
+// NameOf returns the name of the first Error in the error chain, or an empty name when there is
+// none.
 func NameOf(err error) ErrorName {
 	var e2eeErr *Error
 	if errors.As(err, &e2eeErr) {

@@ -42,21 +42,22 @@ const (
 	CauseServiceNotAvailable
 	// CauseNoCapableRouter means no connected edge router could carry the attempt.
 	CauseNoCapableRouter
-	// CauseE2eeNoCommonMode means the dialer and the host share no allowed E2EE mode.
+	// CauseE2eeNoCommonMode means the dialer and the host do not share an allowed E2EE mode.
 	CauseE2eeNoCommonMode
-	// CauseE2eeLegacyNotAllowed means the attempt carried no supported E2EE modes and the
-	// network does not allow Legacy E2EE.
+	// CauseE2eeLegacyNotAllowed means Legacy E2EE was required and the network does not allow
+	// it.
 	CauseE2eeLegacyNotAllowed
-	// CauseE2eeNoSupportedMode means none of the E2EE modes the attempt offered is allowed.
+	// CauseE2eeNoSupportedMode means the network does not allow any of the E2EE modes that were
+	// sent.
 	CauseE2eeNoSupportedMode
 	// CauseE2eeInvalidDialNonce means the dial nonce fails the length or character rules.
 	CauseE2eeInvalidDialNonce
-	// CauseE2eeHeaderTooLarge means an E2EE header is over its size limit.
+	// CauseE2eeHeaderTooLarge means an E2EE header exceeds its size limit.
 	CauseE2eeHeaderTooLarge
-	// CauseE2eeInvalidCircuitJwt means the Circuit JWT of the circuit failed a router check.
+	// CauseE2eeInvalidCircuitJwt means a router rejected the Circuit JWT of the circuit.
 	CauseE2eeInvalidCircuitJwt
-	// CauseE2eeModeNoLongerAllowed means a router closed the bind because the network stopped
-	// allowing the E2EE modes it was made with.
+	// CauseE2eeModeNoLongerAllowed means a router closed the bind because the network no longer
+	// allows its E2EE modes.
 	CauseE2eeModeNoLongerAllowed
 )
 

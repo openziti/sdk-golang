@@ -32,14 +32,14 @@ import (
 )
 
 const (
-	// ModeLegacy is the mode name a controller reports for a circuit that runs Legacy E2EE.
+	// ModeLegacy is the mode name a controller reports for a circuit that uses Legacy E2EE.
 	ModeLegacy = "legacy"
 
 	// ModeLibsodium is the name of the libsodium mode.
 	ModeLibsodium = "libsodium"
 
-	// DefaultHandshakeTimeout is how long an endpoint waits for its peer during the handshake
-	// of a mode when its Negotiation sets no timeout.
+	// DefaultHandshakeTimeout is how long an endpoint waits for its peer during an E2EE
+	// handshake when Negotiation.HandshakeTimeout is not set.
 	DefaultHandshakeTimeout = 10 * time.Second
 )
 
@@ -59,8 +59,8 @@ var ErrRouterNotCapable = errors.New("the edge router does not implement E2EE an
 // Negotiation holds what an endpoint offers for the E2EE mode of a circuit and what it checks the
 // controller's answer against.
 type Negotiation struct {
-	// SupportedModes holds the modes the endpoint implements that the network allows. An
-	// endpoint with none offers none and lands on Legacy E2EE.
+	// SupportedModes holds the modes the endpoint implements that the network allows. Legacy
+	// E2EE is used when it is empty.
 	SupportedModes []string
 
 	// AllowLegacy is the e2ee.allowLegacy network setting.
@@ -87,19 +87,19 @@ type Negotiation struct {
 	// TrustDomains holds the network's SPIFFE trust domains.
 	TrustDomains []string
 
-	// HandshakeTimeout is how long the endpoint waits for its peer during the handshake of a
-	// mode. Zero means DefaultHandshakeTimeout.
+	// HandshakeTimeout is how long the endpoint waits for its peer during an E2EE handshake.
+	// Defaults to DefaultHandshakeTimeout.
 	HandshakeTimeout time.Duration
 
 	// Keyfunc returns the controller key a Circuit JWT names.
 	Keyfunc jwt.Keyfunc
 
-	// Now returns the time to validate a Circuit JWT at. Nil means time.Now.
+	// Now returns the time to validate a Circuit JWT at. Defaults to time.Now.
 	Now func() time.Time
 }
 
-// Offer is what an endpoint sends on one Connect or one Bind. The endpoint keeps it to check
-// what the edge router returns for a circuit.
+// Offer holds the E2EE values an endpoint sends on one Connect or one Bind. It is used to check
+// the edge router's reply for a circuit.
 type Offer struct {
 	negotiation *Negotiation
 	role        Role
@@ -107,10 +107,9 @@ type Offer struct {
 	dialNonce   string
 }
 
-// NewOffer returns the Offer for one Connect, for RoleDialer, or one Bind, for RoleHost. The
-// Offer holds no modes when the edge router does not implement E2EE. It returns
-// ErrRouterNotCapable when that edge router could only carry Legacy E2EE and the network does
-// not allow it.
+// NewOffer returns the Offer for one Connect, for RoleDialer, or one Bind, for RoleHost. It
+// returns ErrRouterNotCapable when the edge router does not implement E2EE and the network does
+// not allow Legacy E2EE.
 func (self *Negotiation) NewOffer(role Role, routerCapable bool) (*Offer, error) {
 	if !routerCapable && !self.AllowLegacy {
 		return nil, ErrRouterNotCapable
@@ -147,13 +146,12 @@ func NewDialNonce() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(random), nil
 }
 
-// Modes returns the modes the Offer sends. It is empty when the Offer sends none.
+// Modes returns the modes the Offer sends.
 func (self *Offer) Modes() []string {
 	return self.modes
 }
 
-// DialNonce returns the dial nonce the Offer sends. It is empty for a host and for an Offer that
-// sends no modes.
+// DialNonce returns the dial nonce the Offer sends. It is empty for a host.
 func (self *Offer) DialNonce() string {
 	return self.dialNonce
 }
@@ -164,7 +162,7 @@ func (self *Offer) AllowsLegacy() bool {
 }
 
 // ApplyTo writes the supported modes header and, for a dialer, the dial nonce header to the
-// headers of a Connect or a Bind. It writes nothing when the Offer sends no modes.
+// headers of a Connect or a Bind.
 func (self *Offer) ApplyTo(headers map[int32][]byte) {
 	if len(self.modes) == 0 {
 		return
@@ -176,10 +174,8 @@ func (self *Offer) ApplyTo(headers map[int32][]byte) {
 	}
 }
 
-// Check reads the determined mode and the Circuit JWT from the headers of a StateConnected, for
-// a dialer, or a Dial, for a host, and verifies the Circuit JWT for the circuit. For an Offer
-// that sent no modes it returns a Circuit with ModeLegacy and no claims. A failure is an Error
-// named PeerNotAuthorized.
+// Check verifies the determined mode and the Circuit JWT in the headers of a StateConnected, for
+// a dialer, or a Dial, for a host. Failures are returned as an Error named PeerNotAuthorized.
 func (self *Offer) Check(headers map[int32][]byte, circuitId string) (*Circuit, error) {
 	if len(self.modes) == 0 {
 		return &Circuit{offer: self, Id: circuitId, Mode: ModeLegacy}, nil
@@ -257,7 +253,7 @@ type Circuit struct {
 	// Mode is the E2EE mode the controller picked for the circuit.
 	Mode string
 
-	// Claims are the claims of the Circuit JWT. Nil when the Offer sent no modes.
+	// Claims are the claims of the Circuit JWT. It is nil when the Offer did not send modes.
 	Claims *CircuitClaims
 }
 
@@ -271,7 +267,8 @@ func (self *Circuit) HandshakeTimeout() time.Duration {
 }
 
 // SignPeerJwt returns the peer-signed JWT this endpoint sends on the circuit. publicKey is the
-// endpoint's X25519 public key. peerPublicKey is the dialer's, which only a host passes.
+// endpoint's X25519 public key. peerPublicKey is the dialer's X25519 public key and is only set
+// by a host.
 func (self *Circuit) SignPeerJwt(publicKey []byte, peerPublicKey []byte) (string, error) {
 	if self.Claims == nil {
 		return "", NewError(PeerNotAuthorized, errors.New("the circuit has no Circuit JWT"))
@@ -294,8 +291,8 @@ func (self *Circuit) SignPeerJwt(publicKey []byte, peerPublicKey []byte) (string
 }
 
 // VerifyPeerJwt verifies the peer-signed JWT the peer sent on the circuit against the Circuit
-// JWT, and that the Circuit JWT has not expired. publicKey is the X25519 public key this endpoint
-// sent, which only a dialer passes. It returns the claims of the peer-signed JWT.
+// JWT and returns its claims. publicKey is the X25519 public key this endpoint sent and is only
+// set by a dialer.
 func (self *Circuit) VerifyPeerJwt(token string, publicKey []byte) (*PeerClaims, error) {
 	if self.Claims == nil {
 		return nil, NewError(PeerNotAuthorized, errors.New("the circuit has no Circuit JWT"))

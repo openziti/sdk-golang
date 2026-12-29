@@ -14,5 +14,6 @@
 	limitations under the License.
 */
 
-// Package e2ee holds the checks an SDK applies to certificates for end-to-end encryption.
+// Package e2ee implements E2EE (end-to-end encryption) mode negotiation and peer verification
+// for SDKs and routers.
 package e2ee

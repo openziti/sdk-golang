@@ -101,8 +101,8 @@ func TestConnRefusalError_ReadsStructuredError(t *testing.T) {
 	req.Contains(err.Error(), "boom")
 }
 
-// TestConnRefusalError_E2eeCodes locks in the mapping for the E2EE rejections: each wire code
-// yields its own cause and matches only its own sentinel.
+// TestConnRefusalError_E2eeCodes verifies that each E2EE error code maps to its own cause and
+// matches only its own error.
 func TestConnRefusalError_E2eeCodes(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -141,8 +141,8 @@ func TestConnRefusalError_E2eeCodes(t *testing.T) {
 	}
 }
 
-// TestE2eeWireValues locks in the numbers the E2EE design assigns. Routers, controllers, and
-// every SDK share them.
+// TestE2eeWireValues verifies the E2EE header ids and error codes that routers, controllers,
+// and SDKs share.
 func TestE2eeWireValues(t *testing.T) {
 	req := require.New(t)
 

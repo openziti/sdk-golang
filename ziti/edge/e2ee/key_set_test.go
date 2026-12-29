@@ -30,7 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// keySetSource stands in for a controller's key set endpoint. It counts reads.
+// keySetSource is a fake controller key set endpoint that counts reads.
 type keySetSource struct {
 	document []byte
 	err      error

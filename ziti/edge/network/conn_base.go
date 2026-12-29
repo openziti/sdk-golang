@@ -159,12 +159,10 @@ func (base *edgeConnBase) GetAppData() []byte {
 	return base.appData
 }
 
-// maxChunkMessageSize is the size of the Data message that GetMaxChunkSize keeps one chunk in.
+// maxChunkMessageSize is the largest Data message one chunk is sent in.
 const maxChunkMessageSize = 0x4000
 
-// GetMaxChunkSize returns the most bytes one Write sends in one Data message of at most
-// maxChunkMessageSize bytes. It is less than maxChunkMessageSize by what the conn's E2EE mode
-// adds to each chunk.
+// GetMaxChunkSize returns the most bytes one Write sends as a single message.
 func (base *edgeConnBase) GetMaxChunkSize() int {
 	if base.tls != nil {
 		return maxChunkMessageSize - tls13ChunkOverhead

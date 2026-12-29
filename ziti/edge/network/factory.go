@@ -187,10 +187,9 @@ func (conn *routerConn) BindChannel(binding channel.Binding) error {
 	return nil
 }
 
-// maybeKeyPair returns a fresh key pair if the service requires encryption and
-// the dial sends its Legacy E2EE public key, or nil otherwise. A key-generation
-// error is logged but not fatal — the connection proceeds unencrypted, matching
-// the prior behavior.
+// maybeKeyPair returns a new key pair if the service requires encryption and the dial sends its
+// Legacy E2EE public key. Key generation errors are logged and the connection proceeds
+// unencrypted.
 func maybeKeyPair(service *rest_model.ServiceDetail, offer *e2ee.Offer) (*kx.KeyPair, bool) {
 	if !*service.EncryptionRequired || !sendsLegacyKey(offer) {
 		return nil, false

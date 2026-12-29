@@ -27,15 +27,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// circuitJwtFixture holds a signing key with a Circuit JWT's claims and the check a dialer
-// applies to them. A test changes one of the two before it signs.
+// circuitJwtFixture holds a signing key, the claims of a Circuit JWT, and a dialer's
+// CircuitJwtCheck for them.
 type circuitJwtFixture struct {
 	key    *ecdsa.PrivateKey
 	claims *CircuitClaims
 	check  *CircuitJwtCheck
 }
 
-// newCircuitJwtFixture returns claims and a dialer's check that agree with each other.
+// newCircuitJwtFixture returns a circuitJwtFixture whose claims pass its CircuitJwtCheck.
 func newCircuitJwtFixture() (*circuitJwtFixture, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

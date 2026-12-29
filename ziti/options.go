@@ -132,11 +132,11 @@ type DialOptions struct {
 	// leave nil/false for normal use.
 	ForceConnectV1 *bool
 
-	// E2EEModes limits the E2EE (end-to-end encryption) modes the dial offers to the ones it
-	// lists, for example e2ee.ModeTls13. Empty, the default, offers every mode the SDK
-	// implements. The dial fails with an error that matches edge.ErrE2eeNoSupportedMode when the
-	// network allows none of the listed modes. Legacy E2EE is still used with a host or a
-	// router that does not implement the listed modes, while the network allows it.
+	// E2EEModes limits the E2EE (end-to-end encryption) modes the dial can use, for example
+	// e2ee.ModeTls13. Defaults to every mode the SDK implements. The dial fails with an error
+	// that matches edge.ErrE2eeNoSupportedMode when the network does not allow any of the listed
+	// modes. Legacy E2EE is still used with a host or a router that does not implement the
+	// listed modes, if the network allows it.
 	E2EEModes []string
 }
 
@@ -200,11 +200,11 @@ type ListenOptions struct {
 	// before any listeners have been established.
 	WaitForNEstablishedListeners uint
 
-	// E2EEModes limits the E2EE (end-to-end encryption) modes the listener offers to the ones
-	// it lists, for example e2ee.ModeTls13. Empty, the default, offers every mode the SDK
-	// implements. A bind fails with an error that matches edge.ErrE2eeNoSupportedMode when the
-	// network allows none of the listed modes. Legacy E2EE is still used with a dialer or a
-	// router that does not implement the listed modes, while the network allows it.
+	// E2EEModes limits the E2EE (end-to-end encryption) modes the listener can use, for example
+	// e2ee.ModeTls13. Defaults to every mode the SDK implements. Binds fail with an error that
+	// matches edge.ErrE2eeNoSupportedMode when the network does not allow any of the listed
+	// modes. Legacy E2EE is still used with a dialer or a router that does not implement the
+	// listed modes, if the network allows it.
 	E2EEModes []string
 }
 

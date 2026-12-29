@@ -36,7 +36,7 @@ const (
 	apiSessionCertificateSegment = "apiSessionCertificate"
 )
 
-// CertificateSpiffeId returns the SPIFFE ID of a certificate. The certificate must carry exactly
+// CertificateSpiffeId returns the SPIFFE ID of a certificate. The certificate must have exactly
 // one.
 func CertificateSpiffeId(cert *x509.Certificate) (*url.URL, error) {
 	if cert == nil {
@@ -62,10 +62,8 @@ func CertificateSpiffeId(cert *x509.Certificate) (*url.URL, error) {
 }
 
 // CertificateEndpoint returns the endpoint a certificate names, as identity/<identity id> or
-// router/<router id>, the form the Circuit JWT uses in z_ii and z_ti. The certificate must carry
-// exactly one SPIFFE ID. The trust domain of the SPIFFE ID must be in trustDomains. The path
-// must be one of the paths a network issues: an identity certificate, an API Session
-// Certificate, or a router certificate.
+// router/<router id>. The certificate must have exactly one SPIFFE ID and its trust domain must be
+// in trustDomains.
 func CertificateEndpoint(cert *x509.Certificate, trustDomains []string) (string, error) {
 	spiffeId, err := CertificateSpiffeId(cert)
 	if err != nil {
@@ -104,9 +102,9 @@ func CertificateEndpoint(cert *x509.Certificate, trustDomains []string) (string,
 }
 
 // CheckUsableCertificate reports why a certificate chain cannot be used for E2EE, or nil when
-// it can. chain holds the leaf first, then its intermediates. The leaf must chain to roots at
-// now, carry both the client and the server authentication extended key usage, and name
-// endpoint by the rules of CertificateEndpoint.
+// it can. chain has the leaf first, then its intermediates. The leaf must chain to the root
+// certificates, have both the client and the server authentication extended key usage, and name
+// the endpoint. See CertificateEndpoint for details.
 func CheckUsableCertificate(chain []*x509.Certificate, roots *x509.CertPool, trustDomains []string, endpoint string, now time.Time) error {
 	if len(chain) == 0 || chain[0] == nil {
 		return errors.New("no certificate")

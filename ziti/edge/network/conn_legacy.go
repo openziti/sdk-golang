@@ -358,7 +358,7 @@ func (conn *edgeConnLegacy) establishClientCrypto(keypair *kx.KeyPair, peerKey [
 	return nil
 }
 
-// establishE2EEClient runs the dialer's side of the E2EE mode of circuit on this conn.
+// establishE2EEClient runs the dialer's side of the circuit's E2EE mode on this conn.
 func (conn *edgeConnLegacy) establishE2EEClient(circuit *e2ee.Circuit) error {
 	if circuit.Mode == e2ee.ModeTls13 {
 		return conn.establishTls13(circuit, &conn.msgCh, conn.SetReadDeadline, conn.SetWriteDeadline)
@@ -366,7 +366,7 @@ func (conn *edgeConnLegacy) establishE2EEClient(circuit *e2ee.Circuit) error {
 	return conn.establishLibsodiumClient(circuit, &conn.msgCh, conn.SetReadDeadline)
 }
 
-// establishE2EEServer runs the host's side of the E2EE mode of circuit on this conn.
+// establishE2EEServer runs the host's side of the circuit's E2EE mode on this conn.
 func (conn *edgeConnLegacy) establishE2EEServer(circuit *e2ee.Circuit) error {
 	if circuit.Mode == e2ee.ModeTls13 {
 		return conn.establishTls13(circuit, &conn.msgCh, conn.SetReadDeadline, conn.SetWriteDeadline)
@@ -426,7 +426,8 @@ type newConnHandler struct {
 	routerProvidedConnId bool
 	circuitId            string
 
-	// e2eeCircuit is the checked circuit of the dial. Nil when the bind negotiated no E2EE mode.
+	// e2eeCircuit is the e2ee.Circuit of the dial. It is nil when the bind did not negotiate an
+	// E2EE mode.
 	e2eeCircuit *e2ee.Circuit
 }
 

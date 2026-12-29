@@ -56,7 +56,8 @@ func newTls13TestPair(circuit *e2eeTestCircuit) (*tls13TestPair, error) {
 	}, nil
 }
 
-// startHost runs the host's side of the handshake and returns where its result arrives.
+// startHost runs the host's side of the handshake and returns a channel that receives its
+// result.
 func (self *tls13TestPair) startHost() chan error {
 	result := make(chan error, 1)
 	go func() {
@@ -79,7 +80,7 @@ func (self *tls13TestPair) establish() error {
 	return <-hostResult
 }
 
-// startWrite writes data from base to link and returns where the result arrives.
+// startWrite writes data from base to link and returns a channel that receives the result.
 func startWrite(base *edgeConnBase, link *e2eeTestLink, data []byte) chan error {
 	result := make(chan error, 1)
 	go func() {

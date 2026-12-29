@@ -40,7 +40,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// capabilityTestChannel is a router channel whose hello headers carry a set of router
+// capabilityTestChannel is a router channel whose hello headers have a set of router
 // capabilities.
 type capabilityTestChannel struct {
 	NoopTestChannel
@@ -50,7 +50,8 @@ type capabilityTestChannel struct {
 func (ch *capabilityTestChannel) Headers() map[int32][]byte { return ch.headers }
 func (ch *capabilityTestChannel) Id() string                { return "router1" }
 
-// newCapabilityTestRouterConn returns a router conn whose router advertises capabilities.
+// newCapabilityTestRouterConn returns a router conn whose router advertises the given
+// capabilities.
 func newCapabilityTestRouterConn(capabilities ...int) *routerConn {
 	mask := &big.Int{}
 	for _, capability := range capabilities {
@@ -65,9 +66,9 @@ func newCapabilityTestRouterConn(capabilities ...int) *routerConn {
 	}
 }
 
-// e2eeTestCircuit holds a controller signing key, a certificate authority, and the Negotiations
-// of a dialer and a host on circuit-1, the circuit newXgressDialMsg names. negotiation is the
-// host's.
+// e2eeTestCircuit holds a controller signing key, a certificate authority, and the
+// e2ee.Negotiation of a dialer and of a host on circuit-1, the circuit newXgressDialMsg names.
+// negotiation is the host's.
 type e2eeTestCircuit struct {
 	key         *ecdsa.PrivateKey
 	caKey       *ecdsa.PrivateKey
@@ -143,14 +144,14 @@ func newE2EETestCircuit() (*e2eeTestCircuit, error) {
 	return result, nil
 }
 
-// newCertificate returns a certificate signed by the circuit's certificate authority that
-// carries spiffeId and usage.
+// newCertificate returns a certificate signed by the circuit's certificate authority with the
+// given SPIFFE ID and extended key usage.
 func (self *e2eeTestCircuit) newCertificate(spiffeId string, usage x509.ExtKeyUsage) (*tls.Certificate, error) {
 	return self.newCertificateUntil(spiffeId, usage, time.Now().Add(time.Hour))
 }
 
-// newCertificateUntil returns a certificate signed by the circuit's certificate authority that
-// carries spiffeId and usage and is valid until notAfter.
+// newCertificateUntil returns a certificate signed by the circuit's certificate authority with
+// the given SPIFFE ID and extended key usage that is valid until notAfter.
 func (self *e2eeTestCircuit) newCertificateUntil(spiffeId string, usage x509.ExtKeyUsage, notAfter time.Time) (*tls.Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -185,12 +186,12 @@ func (self *e2eeTestCircuit) newCertificateUntil(spiffeId string, usage x509.Ext
 	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, nil
 }
 
-// newCircuits returns the checked libsodium circuit of the dialer and of the host.
+// newCircuits returns the libsodium e2ee.Circuit of the dialer and of the host.
 func (self *e2eeTestCircuit) newCircuits() (*e2ee.Circuit, *e2ee.Circuit, error) {
 	return self.newCircuitsOf(e2ee.ModeLibsodium)
 }
 
-// newCircuitsOf returns the checked circuit of the dialer and of the host in mode.
+// newCircuitsOf returns the e2ee.Circuit of the dialer and of the host in the given mode.
 func (self *e2eeTestCircuit) newCircuitsOf(mode string) (*e2ee.Circuit, *e2ee.Circuit, error) {
 	self.dialer.SupportedModes = []string{mode}
 	self.negotiation.SupportedModes = []string{mode}
@@ -222,14 +223,14 @@ func (self *e2eeTestCircuit) newCircuitsOf(mode string) (*e2ee.Circuit, *e2ee.Ci
 	return dialerCircuit, hostCircuit, nil
 }
 
-// e2eeTestLink carries the chunks one end of a circuit writes to the other end.
+// e2eeTestLink passes the chunks one end of a circuit writes to the other end.
 type e2eeTestLink struct {
 	rx       chan []byte
 	tx       chan []byte
 	deadline time.Time
 
-	// writesLeft is how many writes succeed before the link reports its write side closed. A
-	// negative value never closes it.
+	// writesLeft is how many writes succeed before the link reports its write side closed.
+	// Negative values disable the limit.
 	writesLeft int
 }
 
@@ -293,8 +294,8 @@ func e2eeTestLogger() *logrus.Entry {
 	return pfxlog.Logger().Entry
 }
 
-// startLibsodiumServer runs the host's side of the libsodium mode and returns where its result
-// arrives.
+// startLibsodiumServer runs the host's side of the libsodium mode and returns a channel that
+// receives its result.
 func startLibsodiumServer(base *edgeConnBase, circuit *e2ee.Circuit, link *e2eeTestLink) chan error {
 	result := make(chan error, 1)
 	go func() {
@@ -678,7 +679,8 @@ func Test_Libsodium(t *testing.T) {
 	})
 }
 
-// A host that offered E2EE modes refuses a dial that carries no Circuit JWT.
+// Test_HostConn_DialWithoutCircuitJwtIsRefused verifies that a host that sent E2EE modes refuses
+// a dial that does not have a Circuit JWT.
 func Test_HostConn_DialWithoutCircuitJwtIsRefused(t *testing.T) {
 	req := require.New(t)
 	circuit, err := newE2EETestCircuit()
@@ -696,7 +698,8 @@ func Test_HostConn_DialWithoutCircuitJwtIsRefused(t *testing.T) {
 	requireMuxHasConn(t, mux, 64, false)
 }
 
-// A host that offered E2EE modes accepts a legacy dial that carries a Circuit JWT for its circuit.
+// Test_HostConn_LegacyDialWithCircuitJwtIsAccepted verifies that a host that sent E2EE modes
+// accepts a legacy dial that has a Circuit JWT for its circuit.
 func Test_HostConn_LegacyDialWithCircuitJwtIsAccepted(t *testing.T) {
 	req := require.New(t)
 	circuit, err := newE2EETestCircuit()

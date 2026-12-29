@@ -192,8 +192,7 @@ type Conn interface {
 	ServiceConn
 	Identifiable
 	GetState() string
-	// GetMaxChunkSize returns the most bytes one Write sends in one Data message of at most
-	// 16384 bytes. It is less than 16384 by what the conn's E2EE mode adds to each chunk.
+	// GetMaxChunkSize returns the most bytes one Write sends as a single message.
 	GetMaxChunkSize() int
 	CompleteAcceptSuccess() error
 	CompleteAcceptFailed(err error)
@@ -323,8 +322,7 @@ type DialOptions struct {
 	// ForceConnectV1 skips the ConnectV2 path even if the router advertises support.
 	// Intended as an escape hatch; normal callers should leave this false.
 	ForceConnectV1 bool
-	// E2EE holds what the dial offers for the E2EE mode of its circuit. Nil offers no mode and
-	// the circuit runs Legacy E2EE.
+	// E2EE is the e2ee.Negotiation of the dial. The dial uses Legacy E2EE when it is nil.
 	E2EE *e2ee.Negotiation
 }
 
@@ -351,11 +349,10 @@ type ListenOptions struct {
 	KeyPair                 *kx.KeyPair
 	// EventHandler receives listener lifecycle notifications. If nil, events are discarded.
 	EventHandler ListenerEventHandler
-	// E2EE holds what the bind offers for the E2EE mode of its circuits. Nil offers no mode and
-	// the circuits run Legacy E2EE.
+	// E2EE is the e2ee.Negotiation of the bind. The bind uses Legacy E2EE when it is nil.
 	E2EE *e2ee.Negotiation
-	// E2EEModes limits the E2EE modes the bind offers to the ones it lists. Empty offers every
-	// mode the SDK implements.
+	// E2EEModes limits the E2EE modes the bind can use. Defaults to every mode the SDK
+	// implements.
 	E2EEModes []string
 }
 
@@ -376,6 +373,6 @@ type ListenerEventHandler interface {
 	// NotifyNotRetriable is called when the router reports a non-recoverable hosting error.
 	NotifyNotRetriable()
 	// NotifyE2eeModeNoLongerAllowed is called when the router closes a bind because the network
-	// stopped allowing the E2EE modes it was made with.
+	// no longer allows its E2EE modes.
 	NotifyE2eeModeNoLongerAllowed()
 }

@@ -28,11 +28,10 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// KeySetReadInterval is the shortest time between two reads of a controller's key set.
+// KeySetReadInterval is the minimum time between two reads of a controller's key set.
 const KeySetReadInterval = 30 * time.Second
 
-// KeySet holds the public keys controllers sign Circuit JWTs with, by key id. It reads them
-// when it first needs one and keeps them.
+// KeySet holds the public keys controllers sign Circuit JWTs with, by key id.
 type KeySet struct {
 	read func() ([]byte, error)
 	now  func() time.Time
@@ -42,7 +41,7 @@ type KeySet struct {
 	lastRead time.Time
 }
 
-// NewKeySet returns a KeySet that gets a controller's JSON Web Key Set document from read.
+// NewKeySet returns a KeySet. read must return a controller's JSON Web Key Set document.
 func NewKeySet(read func() ([]byte, error)) *KeySet {
 	return &KeySet{
 		read: read,
@@ -50,8 +49,8 @@ func NewKeySet(read func() ([]byte, error)) *KeySet {
 	}
 }
 
-// Keyfunc returns the public key a JWT names in its kid header. For a key id it does not hold,
-// it reads the key set again, unless the last read was less than KeySetReadInterval ago.
+// Keyfunc returns the public key a JWT names in its kid header. Unknown key ids cause the key
+// set to be read again, at most once per KeySetReadInterval.
 func (self *KeySet) Keyfunc(token *jwt.Token) (any, error) {
 	kid, _ := token.Header["kid"].(string)
 	if kid == "" {

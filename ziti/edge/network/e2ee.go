@@ -35,9 +35,9 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// newE2EEOffer returns the E2EE offer for a dial or a bind of service over this router conn. It
-// returns nil when negotiation is nil. It returns a ConnError with CauseE2eeLegacyNotAllowed
-// when the edge router does not implement E2EE and the network does not allow Legacy E2EE.
+// newE2EEOffer returns the e2ee.Offer for a dial or a bind of the service over this router conn.
+// It returns a ConnError with CauseE2eeLegacyNotAllowed when the edge router does not implement
+// E2EE and the network does not allow Legacy E2EE.
 func (conn *routerConn) newE2EEOffer(negotiation *e2ee.Negotiation, role e2ee.Role, service *rest_model.ServiceDetail) (*e2ee.Offer, error) {
 	if negotiation == nil {
 		return nil, nil
@@ -58,23 +58,21 @@ func (conn *routerConn) newE2EEOffer(negotiation *e2ee.Negotiation, role e2ee.Ro
 	return offer, nil
 }
 
-// sendsLegacyKey reports whether a dial or a bind with offer sends its Legacy E2EE public key.
-// A nil offer sends it.
+// sendsLegacyKey reports whether a dial or a bind sends its Legacy E2EE public key.
 func sendsLegacyKey(offer *e2ee.Offer) bool {
 	return offer == nil || offer.AllowsLegacy()
 }
 
-// applyE2EEOffer writes the headers of offer to a Connect or a Bind. A nil offer writes nothing.
+// applyE2EEOffer writes the E2EE headers of the e2ee.Offer to a Connect or a Bind.
 func applyE2EEOffer(offer *e2ee.Offer, msg *channel.Message) {
 	if offer != nil {
 		offer.ApplyTo(msg.Headers)
 	}
 }
 
-// checkE2EEReply checks the E2EE mode and the Circuit JWT an edge router sent for a circuit
-// against offer. msg is the StateConnected of a dial or the Dial a host received. It returns
-// the checked circuit. It returns nil for a nil offer and for an offer that sent no modes: the
-// circuit then runs Legacy E2EE unchecked.
+// checkE2EEReply checks the E2EE mode and the Circuit JWT an edge router sent for a circuit and
+// returns the e2ee.Circuit. msg is the StateConnected of a dial or the Dial a host received. It
+// returns nil when E2EE modes were not sent.
 func checkE2EEReply(logger *logrus.Entry, offer *e2ee.Offer, msg *channel.Message, circuitId string) (*e2ee.Circuit, error) {
 	if offer == nil || len(offer.Modes()) == 0 {
 		return nil, nil
@@ -95,7 +93,7 @@ func checkE2EEReply(logger *logrus.Entry, offer *e2ee.Offer, msg *channel.Messag
 	return circuit, nil
 }
 
-// runsLegacyE2EE reports whether a circuit runs Legacy E2EE. A nil circuit does.
+// runsLegacyE2EE reports whether a circuit uses Legacy E2EE.
 func runsLegacyE2EE(circuit *e2ee.Circuit) bool {
 	return circuit == nil || circuit.Mode == e2ee.ModeLegacy
 }
@@ -106,9 +104,8 @@ type e2eeDialedConn interface {
 	establishE2EEClient(circuit *e2ee.Circuit) error
 }
 
-// establishDialedE2EE checks the E2EE mode and the Circuit JWT of a dial reply against offer and
-// establishes the encryption of that mode on ec. Legacy E2EE is established only when crypto is
-// true.
+// establishDialedE2EE checks the E2EE mode and the Circuit JWT of a dial reply and establishes
+// the encryption of that mode on the conn. Legacy E2EE is established only when crypto is true.
 func establishDialedE2EE(logger *logrus.Entry, offer *e2ee.Offer, replyMsg *channel.Message, circuitId string, keyPair *kx.KeyPair, crypto bool, ec e2eeDialedConn) error {
 	circuit, err := checkE2EEReply(logger, offer, replyMsg, circuitId)
 	if err != nil {
@@ -130,8 +127,7 @@ func establishDialedE2EE(logger *logrus.Entry, offer *e2ee.Offer, replyMsg *chan
 	return nil
 }
 
-// readPeerJwt reads the peer's first Data message, which holds its peer-signed JWT. It waits up
-// to timeout.
+// readPeerJwt reads the peer's first Data message, which has its peer-signed JWT.
 func (base *edgeConnBase) readPeerJwt(timeout time.Duration, setReadDeadline func(time.Time) error) (string, error) {
 	deadline := time.Now().Add(timeout)
 	if err := setReadDeadline(deadline); err != nil {
@@ -153,10 +149,7 @@ func (base *edgeConnBase) readPeerJwt(timeout time.Duration, setReadDeadline fun
 	return string(data), nil
 }
 
-// establishLibsodiumClient runs the dialer's side of the libsodium mode. It sends the dialer's
-// peer-signed JWT, verifies the host's, and sets up the Secretstream with the keys they carry.
-// A host that wrote and closed before the dialer sent its stream header leaves a conn that
-// reads what the host wrote.
+// establishLibsodiumClient runs the dialer's side of the libsodium mode.
 func (base *edgeConnBase) establishLibsodiumClient(circuit *e2ee.Circuit, w io.Writer, setReadDeadline func(time.Time) error) error {
 	start := time.Now()
 
@@ -207,9 +200,7 @@ func (base *edgeConnBase) establishLibsodiumClient(circuit *e2ee.Circuit, w io.W
 	return nil
 }
 
-// establishLibsodiumServer runs the host's side of the libsodium mode. It verifies the dialer's
-// peer-signed JWT, replies with the host's, and sets up the Secretstream with the keys they
-// carry.
+// establishLibsodiumServer runs the host's side of the libsodium mode.
 func (base *edgeConnBase) establishLibsodiumServer(circuit *e2ee.Circuit, w io.Writer, setReadDeadline func(time.Time) error) error {
 	start := time.Now()
 

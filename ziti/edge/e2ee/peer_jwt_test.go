@@ -40,8 +40,8 @@ const (
 	testHostSpiffeId   = "spiffe://network.example.com/identity/host1"
 )
 
-// newSigningLeaf returns a certificate for key, signed by ca, that carries uri as its SPIFFE ID
-// and usages as its extended key usages.
+// newSigningLeaf returns a certificate for key, signed by ca, with the given SPIFFE ID and
+// extended key usages.
 func (ca *testCa) newSigningLeaf(key crypto.Signer, uri string, usages []x509.ExtKeyUsage) (*tls.Certificate, error) {
 	parsed, err := url.Parse(uri)
 	if err != nil {
@@ -72,7 +72,7 @@ func (ca *testCa) newSigningLeaf(key crypto.Signer, uri string, usages []x509.Ex
 }
 
 // peerJwtFixture holds a dialer's certificate, the content of the dialer's peer-signed JWT, and
-// a host's check of it. The content and the check agree with each other.
+// a host's PeerJwtCheck for it.
 type peerJwtFixture struct {
 	ca      *testCa
 	key     *ecdsa.PrivateKey
@@ -136,7 +136,7 @@ func newPeerJwtFixture() (*peerJwtFixture, error) {
 	}, nil
 }
 
-// asHost turns the fixture into a host's peer-signed JWT and a dialer's check of it.
+// asHost changes the fixture to a host's peer-signed JWT and a dialer's PeerJwtCheck for it.
 func (self *peerJwtFixture) asHost() error {
 	cert, err := self.ca.newSigningLeaf(self.key, testHostSpiffeId, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth})
 	if err != nil {
@@ -170,7 +170,8 @@ func (self *peerJwtFixture) useKey(key crypto.Signer) error {
 	return nil
 }
 
-// signAndVerify signs the fixture's content and verifies the result against the fixture's check.
+// signAndVerify signs the fixture's content and verifies the result with the fixture's
+// PeerJwtCheck.
 func (self *peerJwtFixture) signAndVerify() (*PeerClaims, error) {
 	token, err := SignPeerJwt(self.cert, self.content)
 	if err != nil {
@@ -207,8 +208,8 @@ func (self *peerJwtFixture) chainHeader(count int) []string {
 	return chain
 }
 
-// signToken signs claims with the fixture's key under typ and chain. A nil chain leaves the x5c
-// header out.
+// signToken signs claims with the fixture's key, using typ as the typ header and chain as the
+// x5c header.
 func (self *peerJwtFixture) signToken(claims *PeerClaims, typ string, chain []string) (string, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
 	token.Header[peerJwtTypeHeader] = typ

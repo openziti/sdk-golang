@@ -45,7 +45,7 @@ func newNegotiationFixture() (*Negotiation, *circuitJwtFixture, error) {
 	}, fixture, nil
 }
 
-// fixedTime returns a clock that always reads at.
+// fixedTime returns a clock that always returns the given time.
 func fixedTime(at time.Time) func() time.Time {
 	return func() time.Time { return at }
 }

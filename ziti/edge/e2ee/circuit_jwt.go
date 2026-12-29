@@ -70,7 +70,7 @@ type CircuitClaims struct {
 	KeyId string `json:"-"`
 }
 
-// Peer returns the endpoint on the other side of the circuit from role.
+// Peer returns the endpoint on the other side of the circuit from the given role.
 func (self *CircuitClaims) Peer(role Role) string {
 	if role == RoleDialer {
 		return self.TerminatingIdentity
@@ -97,15 +97,15 @@ type CircuitJwtCheck struct {
 	// Mode is the E2EE mode the router reported for the circuit.
 	Mode string
 
-	// DialNonce is the dial nonce a dialer sent. A host leaves it empty.
+	// DialNonce is the dial nonce a dialer sent. It is empty for a host.
 	DialNonce string
 
 	// Now is the time to validate the Circuit JWT at.
 	Now time.Time
 }
 
-// VerifyCircuitJwt verifies the signature of a Circuit JWT with the key keyFunc returns,
-// validates its registered claims, and compares its claims with check. It returns the claims.
+// VerifyCircuitJwt verifies the signature and the registered claims of a Circuit JWT, compares
+// its claims with the given CircuitJwtCheck, and returns the claims.
 func VerifyCircuitJwt(token string, keyFunc jwt.Keyfunc, check *CircuitJwtCheck) (*CircuitClaims, error) {
 	if token == "" {
 		return nil, errors.New("no Circuit JWT")

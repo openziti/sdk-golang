@@ -33,8 +33,8 @@ func (self *Circuit) Role() Role {
 	return self.offer.role
 }
 
-// Tls13Alpn returns the ALPN value of the circuit in the tls13 mode, which carries the dialer
-// and the dial nonce the Circuit JWT names.
+// Tls13Alpn returns the ALPN value of the circuit in the tls13 mode. It contains the dialer and
+// the dial nonce the Circuit JWT names.
 func (self *Circuit) Tls13Alpn() (string, error) {
 	if self.Claims == nil {
 		return "", NewError(PeerNotAuthorized, errors.New("the circuit has no Circuit JWT"))
@@ -45,10 +45,8 @@ func (self *Circuit) Tls13Alpn() (string, error) {
 	return tls13AlpnPrefix + self.Claims.InitiatingIdentity + "/" + self.Claims.DialNonce, nil
 }
 
-// Tls13Config returns the TLS configuration this endpoint runs the tls13 mode of the circuit
-// with: TLS 1.3 only, this endpoint's certificate, the circuit's ALPN value, no session
-// resumption, records of the full size from the first write, and VerifyTls13Peer as the check
-// of the peer. A dialer uses it as a TLS client and a host as a TLS server.
+// Tls13Config returns the TLS configuration this endpoint uses for the tls13 mode of the
+// circuit. Dialers use it as a TLS client and hosts as a TLS server.
 func (self *Circuit) Tls13Config() (*tls.Config, error) {
 	alpn, err := self.Tls13Alpn()
 	if err != nil {
@@ -79,10 +77,8 @@ func (self *Circuit) Tls13Config() (*tls.Config, error) {
 	return config, nil
 }
 
-// VerifyTls13Peer checks the peer of a TLS connection on the circuit: TLS 1.3, the circuit's
-// ALPN value, a certificate chain to the network root with the usage of the peer's role, and a
-// leaf that names the peer the Circuit JWT names. It also refuses once the Circuit JWT has
-// expired. Every failure is an Error.
+// VerifyTls13Peer verifies the peer of a TLS connection on the circuit against the Circuit JWT.
+// Failures are returned as an Error.
 func (self *Circuit) VerifyTls13Peer(state tls.ConnectionState) error {
 	alpn, err := self.Tls13Alpn()
 	if err != nil {

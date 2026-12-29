@@ -34,16 +34,15 @@ import (
 	"github.com/openziti/sdk-golang/v2/ziti/edge/e2ee"
 )
 
-// maxTls13ChunkSize is the largest application chunk the tls13 mode carries in one frame.
+// maxTls13ChunkSize is the largest application chunk the tls13 mode sends in one frame.
 const maxTls13ChunkSize = 0xFFFF
 
-// tls13ChunkOverhead is what the tls13 mode adds to a chunk that fits one TLS record: the 2-byte
-// length of the chunk, the 5-byte record header, the 1-byte content type, and the 16-byte
-// authentication tag.
+// tls13ChunkOverhead is the number of bytes the tls13 mode adds to a chunk that fits in one TLS
+// record: the 2-byte length of the chunk, the 5-byte record header, the 1-byte content type, and
+// the 16-byte authentication tag.
 const tls13ChunkOverhead = 2 + 5 + 1 + 16
 
-// circuitTimeout is the error a circuitConn read returns when its deadline passes. The TLS
-// connection above keeps its state after it, so a later read continues.
+// circuitTimeout is the error a circuitConn read returns when its deadline passes.
 type circuitTimeout struct {
 	cause error
 }
@@ -64,7 +63,7 @@ func (circuitAddr) Network() string { return "ziti-circuit" }
 func (circuitAddr) String() string  { return "ziti-circuit" }
 
 // circuitConn presents the Data messages of a circuit as the byte stream TLS runs over. Close
-// does nothing: the edge conn that owns the circuit closes it.
+// does not close the circuit. The edge conn that owns the circuit closes it.
 type circuitConn struct {
 	base             *edgeConnBase
 	w                io.Writer
@@ -135,8 +134,8 @@ func (self *circuitConn) SetWriteDeadline(t time.Time) error {
 	return self.setWriteDeadline(t)
 }
 
-// tls13Stream carries application chunks over the TLS connection of a tls13 circuit. Each chunk
-// is framed with a 2-byte little-endian length, so a read returns the chunks a peer wrote.
+// tls13Stream sends application chunks over the TLS connection of a tls13 circuit. Each chunk
+// is framed with a 2-byte little-endian length.
 type tls13Stream struct {
 	conn      *tls.Conn
 	writeLock sync.Mutex
@@ -153,8 +152,7 @@ func newTls13Stream(conn *tls.Conn) *tls13Stream {
 	return &tls13Stream{conn: conn, inHeader: true}
 }
 
-// Read returns the next chunk, or the rest of one a smaller p left behind. A read that a
-// deadline interrupts keeps the part of the chunk it has, and the next read continues. It
+// Read returns the next chunk, or the rest of a chunk that did not fit in an earlier read. It
 // returns io.EOF when the peer ended the stream between chunks.
 func (self *tls13Stream) Read(p []byte) (int, error) {
 	if len(self.pending) > 0 {
@@ -233,8 +231,8 @@ func (self *tls13Stream) closeNotify() error {
 	return self.conn.Close()
 }
 
-// tls13ReadError names a failed read of an established TLS connection. A timeout and io.EOF are
-// returned as they are.
+// tls13ReadError converts a failed read of an established TLS connection to an e2ee.Error.
+// Timeouts and io.EOF are returned unchanged.
 func tls13ReadError(err error) error {
 	var netErr net.Error
 	if errors.Is(err, io.EOF) || (errors.As(err, &netErr) && netErr.Timeout()) {
@@ -252,7 +250,7 @@ func tls13ReadError(err error) error {
 	return e2ee.NewError(e2ee.TlsProtocolError, err)
 }
 
-// tls13HandshakeError names a failed TLS handshake.
+// tls13HandshakeError converts a failed TLS handshake to an e2ee.Error.
 func tls13HandshakeError(err error) error {
 	if e2ee.NameOf(err) != "" {
 		return err
@@ -286,8 +284,8 @@ func tls13HandshakeError(err error) error {
 }
 
 // establishTls13 runs this endpoint's side of the tls13 mode: a TLS 1.3 handshake over the
-// circuit, as the client for a dialer and as the server for a host. The handshake has verified
-// the peer when it returns. Reads and writes of the conn then go through TLS.
+// circuit, as the client for a dialer and as the server for a host. Reads and writes of the conn
+// use TLS after it returns.
 func (base *edgeConnBase) establishTls13(circuit *e2ee.Circuit, w io.Writer, setReadDeadline func(time.Time) error, setWriteDeadline func(time.Time) error) error {
 	start := time.Now()
 
@@ -330,8 +328,7 @@ func (base *edgeConnBase) establishTls13(circuit *e2ee.Circuit, w io.Writer, set
 	return nil
 }
 
-// closeTls13 sends the TLS close_notify of a tls13 conn the application closes. It does nothing
-// on a conn of another mode or one that is already closed.
+// closeTls13 sends the TLS close_notify of a tls13 conn the application closes.
 func (base *edgeConnBase) closeTls13() {
 	if base.tls == nil || base.flags.IsSet(flagClosed) {
 		return
@@ -372,7 +369,7 @@ func (base *edgeConnBase) logTls13Established(circuit *e2ee.Circuit, state tls.C
 	logger.Debug("tls13 E2EE established")
 }
 
-// peerRoleOf returns the side of a circuit opposite role.
+// peerRoleOf returns the side of a circuit opposite the given role.
 func peerRoleOf(role e2ee.Role) e2ee.Role {
 	if role == e2ee.RoleDialer {
 		return e2ee.RoleHost
