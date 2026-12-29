@@ -414,7 +414,25 @@ func (context *ContextImpl) e2eeNegotiation(service *rest_model.ServiceDetail, r
 	if err = checkRequestedE2EEModes(negotiation, requested, service); err != nil {
 		return nil, err
 	}
+	if negotiation != nil && cert != nil {
+		negotiation.GetCertificate = context.currentE2EECertificate
+		negotiation.GetRoots = context.currentE2EERoots
+	}
 	return negotiation, nil
+}
+
+// currentE2EECertificate returns the certificate this context presents for E2EE.
+func (context *ContextImpl) currentE2EECertificate() (*tls.Certificate, error) {
+	settings, err := context.e2ee.getSettings(context.CtrlClt.loadE2EESettings)
+	if err != nil {
+		return nil, err
+	}
+	return context.CtrlClt.e2eeCertificate(settings, time.Now())
+}
+
+// currentE2EERoots returns the root certificates this context verifies an E2EE peer against.
+func (context *ContextImpl) currentE2EERoots() *x509.CertPool {
+	return context.CtrlClt.TlsAwareTransport.GetTlsClientConfig().RootCAs
 }
 
 // loadE2EESettings requests the controller's version and returns the E2EE settings it reports.

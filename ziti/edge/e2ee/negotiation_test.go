@@ -17,6 +17,9 @@
 package e2ee
 
 import (
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"regexp"
 	"testing"
 	"time"
@@ -59,6 +62,105 @@ func replyHeaders(fixture *circuitJwtFixture) (map[int32][]byte, error) {
 		determinedModeHeader: []byte(fixture.claims.Mode),
 		circuitJwtHeader:     []byte(token),
 	}, nil
+}
+
+// certificateSource returns the certificate and the error it holds.
+type certificateSource struct {
+	cert *tls.Certificate
+	err  error
+}
+
+func (self *certificateSource) get() (*tls.Certificate, error) {
+	return self.cert, self.err
+}
+
+// rootsSource returns the pool it holds.
+type rootsSource struct {
+	roots *x509.CertPool
+}
+
+func (self *rootsSource) get() *x509.CertPool {
+	return self.roots
+}
+
+func Test_Negotiation_certificate(t *testing.T) {
+	t.Run("returns Certificate when GetCertificate is not set", func(t *testing.T) {
+		boundWith := &tls.Certificate{}
+		negotiation := &Negotiation{Certificate: boundWith}
+
+		result := negotiation.certificate()
+
+		require.Same(t, boundWith, result)
+	})
+
+	t.Run("returns the certificate GetCertificate returns at each call", func(t *testing.T) {
+		boundWith := &tls.Certificate{}
+		extended := &tls.Certificate{}
+		source := &certificateSource{cert: boundWith}
+		negotiation := &Negotiation{Certificate: boundWith, GetCertificate: source.get}
+		first := negotiation.certificate()
+		source.cert = extended
+
+		second := negotiation.certificate()
+
+		require.Same(t, boundWith, first)
+		require.Same(t, extended, second, "a host must present its current certificate, not the one it bound with")
+	})
+
+	t.Run("returns Certificate when GetCertificate fails", func(t *testing.T) {
+		boundWith := &tls.Certificate{}
+		source := &certificateSource{err: errors.New("no usable certificate")}
+		negotiation := &Negotiation{Certificate: boundWith, GetCertificate: source.get}
+
+		result := negotiation.certificate()
+
+		require.Same(t, boundWith, result)
+	})
+
+	t.Run("returns Certificate when GetCertificate returns nil", func(t *testing.T) {
+		boundWith := &tls.Certificate{}
+		source := &certificateSource{}
+		negotiation := &Negotiation{Certificate: boundWith, GetCertificate: source.get}
+
+		result := negotiation.certificate()
+
+		require.Same(t, boundWith, result)
+	})
+}
+
+func Test_Negotiation_roots(t *testing.T) {
+	t.Run("returns Roots when GetRoots is not set", func(t *testing.T) {
+		boundWith := x509.NewCertPool()
+		negotiation := &Negotiation{Roots: boundWith}
+
+		result := negotiation.roots()
+
+		require.Same(t, boundWith, result)
+	})
+
+	t.Run("returns the pool GetRoots returns at each call", func(t *testing.T) {
+		boundWith := x509.NewCertPool()
+		extended := x509.NewCertPool()
+		source := &rootsSource{roots: boundWith}
+		negotiation := &Negotiation{Roots: boundWith, GetRoots: source.get}
+		first := negotiation.roots()
+		source.roots = extended
+
+		second := negotiation.roots()
+
+		require.Same(t, boundWith, first)
+		require.Same(t, extended, second, "a host must verify a peer against its current CA bundle, not the one it bound with")
+	})
+
+	t.Run("returns Roots when GetRoots returns nil", func(t *testing.T) {
+		boundWith := x509.NewCertPool()
+		source := &rootsSource{}
+		negotiation := &Negotiation{Roots: boundWith, GetRoots: source.get}
+
+		result := negotiation.roots()
+
+		require.Same(t, boundWith, result)
+	})
 }
 
 func Test_NewDialNonce(t *testing.T) {

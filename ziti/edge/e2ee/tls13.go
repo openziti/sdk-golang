@@ -55,7 +55,7 @@ func (self *Circuit) Tls13Config() (*tls.Config, error) {
 		return nil, err
 	}
 
-	cert := self.offer.negotiation.Certificate
+	cert := self.offer.negotiation.certificate()
 	if cert == nil || len(cert.Certificate) == 0 {
 		return nil, NewError(LocalCryptoProviderError, errors.New("no certificate to run TLS with"))
 	}
@@ -107,7 +107,7 @@ func (self *Circuit) VerifyTls13Peer(state tls.ConnectionState) error {
 		peerRole = RoleDialer
 	}
 
-	if err = verifyPeerChain(state.PeerCertificates, negotiation.Roots, peerRole, now); err != nil {
+	if err = verifyPeerChain(state.PeerCertificates, negotiation.roots(), peerRole, now); err != nil {
 		return err
 	}
 	if err = checkPeerIdentity(state.PeerCertificates[0], negotiation.TrustDomains, self.Claims.Peer(self.offer.role)); err != nil {

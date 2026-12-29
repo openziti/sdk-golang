@@ -75,8 +75,14 @@ type Negotiation struct {
 	// Certificate is the certificate the endpoint presents to its peer.
 	Certificate *tls.Certificate
 
+	// GetCertificate returns the certificate the endpoint presents to its peer on a circuit.
+	GetCertificate func() (*tls.Certificate, error)
+
 	// Roots holds the network's root certificates, which the peer's certificate must chain to.
 	Roots *x509.CertPool
+
+	// GetRoots returns the network's root certificates for a circuit.
+	GetRoots func() *x509.CertPool
 
 	// TrustDomains holds the network's SPIFFE trust domains.
 	TrustDomains []string
@@ -220,6 +226,27 @@ func (self *Negotiation) now() time.Time {
 	return time.Now()
 }
 
+// certificate returns the certificate the endpoint presents to its peer on a circuit.
+func (self *Negotiation) certificate() *tls.Certificate {
+	if self.GetCertificate != nil {
+		cert, err := self.GetCertificate()
+		if err == nil && cert != nil {
+			return cert
+		}
+	}
+	return self.Certificate
+}
+
+// roots returns the network's root certificates for a circuit.
+func (self *Negotiation) roots() *x509.CertPool {
+	if self.GetRoots != nil {
+		if roots := self.GetRoots(); roots != nil {
+			return roots
+		}
+	}
+	return self.Roots
+}
+
 // Circuit is a circuit whose E2EE mode and Circuit JWT an endpoint has checked against its Offer.
 type Circuit struct {
 	offer *Offer
@@ -252,7 +279,7 @@ func (self *Circuit) SignPeerJwt(publicKey []byte, peerPublicKey []byte) (string
 
 	negotiation := self.offer.negotiation
 
-	return SignPeerJwt(negotiation.Certificate, &PeerJwt{
+	return SignPeerJwt(negotiation.certificate(), &PeerJwt{
 		Role:          self.offer.role,
 		Endpoint:      negotiation.Endpoint,
 		Peer:          self.Claims.Peer(self.offer.role),
@@ -283,7 +310,7 @@ func (self *Circuit) VerifyPeerJwt(token string, publicKey []byte) (*PeerClaims,
 	}
 
 	claims, err := VerifyPeerJwt(token, &PeerJwtCheck{
-		Roots:        negotiation.Roots,
+		Roots:        negotiation.roots(),
 		TrustDomains: negotiation.TrustDomains,
 		Role:         peerRole,
 		Peer:         self.Claims.Peer(self.offer.role),
