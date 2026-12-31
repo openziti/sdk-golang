@@ -73,6 +73,7 @@ type LinkSendBuffer struct {
 	inspectRequests       chan *sendBufferInspectEvent
 	runExited             chan struct{}
 	blockedSince          time.Time
+	lastAckTime           time.Time // when the receiver's last ack, and so its buffer size, arrived
 	closeStart            time.Time
 }
 
@@ -251,11 +252,20 @@ func (buffer *LinkSendBuffer) isBlocked() bool {
 	return blocked
 }
 
-// acceptingPayloads reports whether run may take a new payload: when it isn't blocked, while
-// closing, or while nothing is unacked. The last keeps one payload out while blocked, so its ack
-// brings a current buffer size.
+// acceptingPayloads reports whether run may take a new payload: when it isn't blocked, or while
+// closing. Blocked with nothing unacked, it lets one payload out, whose ack brings a current
+// buffer size, only once RetxStartMs has passed since the last ack, or always for a receiver that
+// doesn't report its buffer size. Until then, a payload sent to a receiver that reported itself
+// over its limit would be dropped, and the receiver acks on its own once it has drained.
 func (buffer *LinkSendBuffer) acceptingPayloads() bool {
-	return !buffer.isBlocked() || buffer.closeWhenEmpty.Load() || buffer.linkSendBufferSize == 0
+	if !buffer.isBlocked() || buffer.closeWhenEmpty.Load() {
+		return true
+	}
+	if buffer.linkSendBufferSize != 0 {
+		return false
+	}
+	return buffer.linkRecvBufferSize == math.MaxUint32 ||
+		time.Since(buffer.lastAckTime) >= time.Duration(buffer.x.Options.RetxStartMs)*time.Millisecond
 }
 
 func (buffer *LinkSendBuffer) run() {
@@ -425,6 +435,7 @@ func (buffer *LinkSendBuffer) receiveAcknowledgement(ack *Acknowledgement) {
 	}
 
 	buffer.linkRecvBufferSize = ack.RecvBufferSize
+	buffer.lastAckTime = time.Now()
 	if ack.RTT > 0 {
 		rtt := uint16(time.Now().UnixMilli()) - ack.RTT
 

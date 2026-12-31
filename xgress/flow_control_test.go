@@ -299,3 +299,33 @@ func TestSlowReaderDoesNotAmplifyRetransmits(t *testing.T) {
 		fc.requireResentAtMost(t, int64(elapsed/(50*time.Millisecond)), blockSize)
 	})
 }
+
+// TestBriefStallsDropNothing checks that a sender blocked by a receiver that reported itself over
+// its limit waits for the receiver's next ack, rather than letting a payload out that the full
+// receiver drops. The reader's stalls are shorter than RetxStartMs, so the receiver drains and
+// acks before the sender would let one out anyway.
+func TestBriefStallsDropNothing(t *testing.T) {
+	const (
+		blockSize = 16 * 1024
+		count     = 1024 // 16 MiB, four times the default receive buffer
+		linkDelay = 10 * time.Millisecond
+		every     = 128 // blocks, 2 MiB
+		pause     = 100 * time.Millisecond
+		runs      = 5
+	)
+	options := DefaultOptions()
+	require.Greater(t, time.Duration(options.RetxStartMs)*time.Millisecond, pause)
+
+	var dropped int64
+	for range runs {
+		fc := newFlowCircuit(linkDelay, options)
+		fc.transfer(t, count, blockSize, func(read int) {
+			if read%every == 0 {
+				time.Sleep(pause)
+			}
+		})
+		dropped += fc.stats.dropped.Load()
+		fc.cleanup()
+	}
+	require.Zero(t, dropped, "payloads the receiver dropped over %d runs", runs)
+}
